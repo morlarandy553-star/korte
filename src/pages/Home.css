@@ -1,0 +1,327 @@
+.ds-page {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.ds-header {
+  display: grid;
+  gap: var(--space-3);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ds-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ds-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-secondary);
+  font-weight: var(--font-medium);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  color: var(--color-text-secondary);
+}
+
+.ds-tag--accent {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-text-on-accent);
+  font-weight: var(--font-semibold);
+}
+
+.ds-page-title {
+  font-size: var(--text-page-title);
+  font-weight: var(--font-bold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.025em;
+}
+
+.ds-page-subtitle {
+  font-size: var(--text-body);
+  color: var(--color-text-secondary);
+  max-width: 42rem;
+}
+
+.ds-section {
+  display: grid;
+  gap: var(--space-4);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ds-section:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.ds-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ds-section-title {
+  font-size: var(--text-section-title);
+  font-weight: var(--font-semibold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.015em;
+}
+
+.ds-section-note {
+  font-size: var(--text-secondary);
+  color: var(--color-text-secondary);
+}
+
+/* Tipografía */
+.ds-type-list {
+  display: grid;
+  border-top: 1px solid var(--color-border);
+}
+
+.ds-type-row {
+  display: grid;
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ds-type-label {
+  font-size: var(--text-secondary);
+  color: var(--color-text-secondary);
+}
+
+.ds-type-sample--page {
+  font-size: var(--text-page-title);
+  font-weight: var(--font-bold);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.025em;
+}
+
+.ds-type-sample--section {
+  font-size: var(--text-section-title);
+  font-weight: var(--font-semibold);
+  line-height: var(--leading-tight);
+}
+
+.ds-type-sample--card {
+  font-size: var(--text-card-title);
+  font-weight: var(--font-semibold);
+}
+
+.ds-type-sample--body {
+  font-size: var(--text-body);
+  font-weight: var(--font-regular);
+}
+
+.ds-type-sample--secondary {
+  font-size: var(--text-secondary);
+  color: var(--color-text-secondary);
+}
+
+.ds-type-sample--kpi {
+  font-size: var(--text-kpi);
+  font-weight: var(--font-bold);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+/* Superficies y acento */
+.ds-surface-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+
+.ds-surface-box {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.ds-surface-box--bg {
+  background-color: var(--color-bg);
+}
+
+.ds-surface-box--surface {
+  background-color: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.ds-surface-box--elevated {
+  background-color: var(--color-surface-elevated);
+  box-shadow: var(--shadow-md);
+}
+
+.ds-surface-box--accent {
+  background-color: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+.ds-surface-title {
+  font-size: var(--text-card-title);
+  font-weight: var(--font-semibold);
+}
+
+.ds-surface-meta {
+  font-size: var(--text-secondary);
+  color: var(--color-text-secondary);
+}
+
+.ds-surface-box--accent .ds-surface-meta {
+  color: var(--color-text-on-accent);
+  opacity: 0.85;
+}
+
+/* Estados semánticos */
+.ds-status-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-3);
+}
+
+.ds-status-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+}
+
+.ds-status-item--success {
+  background-color: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.ds-status-item--warning {
+  background-color: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
+.ds-status-item--error {
+  background-color: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.ds-status-name {
+  font-size: var(--text-body);
+  font-weight: var(--font-semibold);
+}
+
+.ds-status-token {
+  font-size: var(--text-secondary);
+  opacity: 0.9;
+}
+
+/* Escala de espaciado y radios */
+.ds-scale-grid {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.ds-spacing-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ds-spacing-row {
+  display: grid;
+  grid-template-columns: 5rem 1fr;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ds-spacing-label {
+  font-size: var(--text-secondary);
+  color: var(--color-text-secondary);
+}
+
+.ds-spacing-bar {
+  height: 0.5rem;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-accent);
+}
+
+.ds-radii-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3);
+}
+
+.ds-radius-sample {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+
+.ds-radius-sample--sm {
+  border-radius: var(--radius-sm);
+}
+
+.ds-radius-sample--control {
+  border-radius: var(--radius-control);
+}
+
+.ds-radius-sample--card {
+  border-radius: var(--radius-card);
+}
+
+.ds-radius-sample--modal {
+  border-radius: var(--radius-modal);
+}
+
+.ds-radius-name {
+  font-size: var(--text-body);
+  font-weight: var(--font-medium);
+}
+
+.ds-radius-value {
+  font-size: var(--text-secondary);
+  color: var(--color-text-secondary);
+}
+
+@media (min-width: 48rem) {
+  .ds-type-row {
+    grid-template-columns: 14rem 1fr;
+    align-items: baseline;
+    gap: var(--space-6);
+  }
+
+  .ds-surface-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .ds-status-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .ds-scale-grid {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+  }
+
+  .ds-radii-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (min-width: 64rem) {
+  .ds-surface-grid {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
