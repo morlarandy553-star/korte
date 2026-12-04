@@ -72,6 +72,8 @@ export function ThemeSwitcher() {
             key={option.value}
             type="button"
             className="theme-switcher__option"
+            aria-label={option.label}
+            title={option.label}
             aria-pressed={isActive}
             onClick={() => setTheme(option.value)}
           >

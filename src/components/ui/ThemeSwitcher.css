@@ -55,3 +55,17 @@
     padding: var(--space-2) var(--space-3);
   }
 }
+
+@media (max-width: 30rem) {
+  .theme-switcher__option {
+    width: 2.5rem;
+    min-width: 2.5rem;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    padding: var(--space-2);
+  }
+
+  .theme-switcher__option span {
+    display: none;
+  }
+}

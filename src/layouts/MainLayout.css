@@ -1,0 +1,132 @@
+﻿.app-shell {
+    min-height: 100dvh;
+    background-color: var(--color-bg);
+    color: var(--color-text-primary);
+}
+
+.app-shell__content {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    min-width: 0;
+}
+
+@media (min-width: 64rem) {
+    .app-shell__content {
+        margin-left: 15.5rem;
+    }
+}
+
+.app-header {
+    position: sticky;
+    top: 0;
+    z-index: 35;
+    background-color: var(--color-surface);
+    border-bottom: 1px solid var(--color-border);
+}
+
+.app-header__inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8);
+    min-height: 4rem;
+    padding: var(--space-2) var(--space-4);
+}
+
+@media (min-width: 64rem) {
+    .app-header__inner {
+        padding-inline: var(--space-6);
+    }
+}
+
+.app-header__mobile-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    min-width: 0;
+}
+
+.app-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 2.75rem;
+    font-size: 1rem;
+    font-weight: var(--font-semibold);
+    letter-spacing: -0.02em;
+    color: var(--color-text-primary);
+    flex-shrink: 0;
+}
+
+@media (min-width: 64rem) {
+    .app-brand {
+        display: none;
+    }
+}
+
+.app-brand-mark {
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 0.2rem;
+    background-color: var(--color-accent);
+    flex-shrink: 0;
+}
+
+.app-header__actions {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.app-main {
+    flex: 1;
+    padding: var(--space-5) var(--space-4) var(--space-8);
+}
+
+@media (min-width: 48rem) {
+    .app-main {
+        padding: var(--space-6) var(--space-6) var(--space-10);
+    }
+}
+
+@media (min-width: 64rem) {
+    .app-main {
+        padding: var(--space-8) var(--space-8) var(--space-12);
+    }
+}
+
+.app-main__content {
+    width: 100%;
+    max-width: var(--container-max-width);
+    margin-inline: auto;
+}
+
+.app-header__menu-button {
+    width: 2.75rem;
+    height: 2.75rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.app-header__menu-button:hover {
+    background-color: var(--color-bg);
+}
+
+.app-header__menu-button:focus-visible {
+    outline: 2px solid var(--color-text-primary);
+    outline-offset: 2px;
+}
+
+@media (min-width: 64rem) {
+    .app-header__menu-button {
+        display: none;
+    }
+}

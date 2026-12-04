@@ -1,5 +1,5 @@
 import { useTheme } from '../hooks/useTheme';
-import './Home.css';
+import './DesignSystem.css';
 
 const THEME_LABELS = {
   light: 'Claro',
@@ -26,7 +26,7 @@ const RADIUS_TOKENS = [
   { name: 'Modales', token: '--radius-modal', px: '18 px', modifier: 'modal' },
 ];
 
-export function Home() {
+export function DesignSystem() {
   const { theme, resolvedTheme } = useTheme();
 
   return (
