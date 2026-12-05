@@ -1,0 +1,99 @@
+.servicios-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+}
+
+.servicios-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.servicios-filters {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.servicios-filter-btn {
+    display: inline-flex;
+    align-items: center;
+    height: 2.25rem;
+    padding: 0 var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: var(--text-body);
+    font-weight: var(--font-medium);
+    cursor: pointer;
+    transition:
+        border-color var(--transition-fast),
+        background-color var(--transition-fast),
+        color var(--transition-fast);
+}
+
+.servicios-filter-btn:hover {
+    border-color: var(--color-accent);
+    color: var(--color-text-primary);
+}
+
+.servicios-filter-btn--active {
+    border-color: var(--color-accent);
+    background-color: rgba(184, 214, 107, 0.14);
+    color: var(--color-text-primary);
+    font-weight: var(--font-semibold);
+}
+
+.servicios-create-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    height: 2.5rem;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-accent);
+    background-color: var(--color-accent);
+    color: #111310;
+    font-size: var(--text-body);
+    font-weight: var(--font-semibold);
+    cursor: pointer;
+    transition: opacity var(--transition-fast);
+}
+
+.servicios-create-btn:hover {
+    opacity: 0.92;
+}
+
+.servicios-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--space-4);
+}
+
+@media (min-width: 48rem) {
+    .servicios-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (min-width: 75rem) {
+    .servicios-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+.servicios-note {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: var(--text-secondary);
+    line-height: var(--leading-normal);
+}

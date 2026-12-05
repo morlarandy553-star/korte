@@ -1,31 +1,31 @@
 .inicio-page {
     display: flex;
     flex-direction: column;
-    gap: var(--space-24);
+    gap: var(--space-6);
 }
 
 @media (min-width: 48rem) {
     .inicio-page {
-        gap: var(--space-32);
+        gap: var(--space-8);
     }
 }
 
 .inicio-section {
     display: flex;
     flex-direction: column;
-    gap: var(--space-12);
+    gap: var(--space-3);
 }
 
 .inicio-section__header {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-1);
 }
 
 .inicio-section__title {
     margin: 0;
     font-size: var(--text-section-title);
-    font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-semibold);
     color: var(--color-text-primary);
     letter-spacing: -0.015em;
 }
@@ -39,8 +39,8 @@
 .inicio-overview-card {
     display: flex;
     flex-direction: column;
-    gap: var(--space-12);
-    padding: var(--space-20);
+    gap: var(--space-3);
+    padding: var(--space-5);
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-card);
@@ -51,26 +51,27 @@
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-8);
+    gap: var(--space-2);
 }
 
 .inicio-badge {
     display: inline-flex;
     align-items: center;
-    padding: var(--space-4) var(--space-12);
+    height: 1.625rem;
+    padding: 0 var(--space-3);
     border-radius: 9999px;
     border: 1px solid var(--color-border);
     background-color: var(--color-bg);
     color: var(--color-text-secondary);
-    font-size: 0.75rem;
-    font-weight: var(--font-weight-medium);
+    font-size: var(--text-secondary);
+    font-weight: var(--font-medium);
 }
 
 .inicio-overview-card__text {
     margin: 0;
     max-width: 65ch;
     font-size: var(--text-body);
-    line-height: 1.6;
+    line-height: var(--leading-normal);
     color: var(--color-text-secondary);
 }
 
@@ -80,13 +81,13 @@
     padding: 0;
     display: grid;
     grid-template-columns: 1fr;
-    gap: var(--space-12);
+    gap: var(--space-3);
 }
 
 @media (min-width: 48rem) {
     .inicio-steps {
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: var(--space-16);
+        gap: var(--space-4);
     }
 }
 
@@ -94,8 +95,8 @@
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    gap: var(--space-16);
-    padding: var(--space-20);
+    gap: var(--space-4);
+    padding: var(--space-5);
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-card);
@@ -111,29 +112,29 @@
     background-color: var(--color-bg);
     border: 1px solid var(--color-border);
     color: var(--color-text-primary);
-    font-size: 0.8125rem;
-    font-weight: var(--font-weight-semibold);
+    font-size: var(--text-secondary);
+    font-weight: var(--font-semibold);
     font-variant-numeric: tabular-nums;
 }
 
 .inicio-step-card__body {
     display: flex;
     flex-direction: column;
-    gap: var(--space-8);
+    gap: var(--space-2);
     flex: 1;
 }
 
 .inicio-step-card__title {
     margin: 0;
-    font-size: 1rem;
-    font-weight: var(--font-weight-semibold);
+    font-size: var(--text-card-title);
+    font-weight: var(--font-semibold);
     color: var(--color-text-primary);
 }
 
 .inicio-step-card__description {
     margin: 0;
     font-size: var(--text-body);
-    line-height: 1.5;
+    line-height: var(--leading-normal);
     color: var(--color-text-secondary);
 }
 
@@ -141,17 +142,17 @@
     display: inline-flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-8);
-    min-height: 2.75rem;
-    padding: var(--space-8) var(--space-12);
+    gap: var(--space-2);
+    height: 2.375rem;
+    padding: 0 var(--space-3);
     border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background-color: var(--color-bg);
     color: var(--color-text-primary);
     text-decoration: none;
     font-size: var(--text-body);
-    font-weight: var(--font-weight-medium);
-    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+    font-weight: var(--font-medium);
+    transition: border-color var(--transition-fast);
 }
 
 .inicio-step-card__link:hover {
@@ -161,27 +162,26 @@
 .inicio-shortcuts {
     display: grid;
     grid-template-columns: 1fr;
-    gap: var(--space-12);
+    gap: var(--space-3);
 }
 
 @media (min-width: 48rem) {
     .inicio-shortcuts {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--space-16);
+        gap: var(--space-4);
     }
 }
 
 .inicio-shortcut-card {
     display: flex;
     align-items: center;
-    gap: var(--space-16);
-    min-height: 4.5rem;
-    padding: var(--space-16) var(--space-20);
+    gap: var(--space-4);
+    padding: var(--space-4) var(--space-5);
     background-color: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius-card);
     text-decoration: none;
-    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+    transition: border-color var(--transition-fast);
 }
 
 .inicio-shortcut-card:hover {
@@ -204,7 +204,7 @@
 .inicio-shortcut-card__content {
     display: flex;
     flex-direction: column;
-    gap: var(--space-4);
+    gap: var(--space-1);
     min-width: 0;
     flex: 1;
 }
@@ -212,14 +212,14 @@
 .inicio-shortcut-card__title {
     margin: 0;
     font-size: 0.9375rem;
-    font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-semibold);
     color: var(--color-text-primary);
 }
 
 .inicio-shortcut-card__description {
     margin: 0;
-    font-size: 0.875rem;
-    line-height: 1.45;
+    font-size: var(--text-body);
+    line-height: var(--leading-normal);
     color: var(--color-text-secondary);
 }
 
@@ -231,12 +231,12 @@
 .inicio-grid {
     display: grid;
     grid-template-columns: 1fr;
-    gap: var(--space-24);
+    gap: var(--space-6);
 }
 
 @media (min-width: 64rem) {
     .inicio-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--space-24);
+        gap: var(--space-6);
     }
 }
