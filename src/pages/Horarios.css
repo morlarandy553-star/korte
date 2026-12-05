@@ -1,0 +1,63 @@
+.horarios-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+}
+
+.horarios-status-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+}
+
+.horarios-status-bar__summary {
+    font-size: var(--text-body);
+    color: var(--color-text-secondary);
+}
+
+.horarios-status-bar__summary strong {
+    color: var(--color-text-primary);
+    font-weight: var(--font-semibold);
+}
+
+.horarios-status-bar__feedback {
+    font-size: var(--text-secondary);
+    font-weight: var(--font-medium);
+    color: var(--color-text-primary);
+}
+
+.horarios-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: var(--space-5);
+    align-items: start;
+}
+
+@media (min-width: 64rem) {
+    .horarios-grid {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    }
+}
+
+.horarios-sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+}
+
+.horarios-note {
+    margin: 0;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: var(--text-secondary);
+    line-height: var(--leading-normal);
+}

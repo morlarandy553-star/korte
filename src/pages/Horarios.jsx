@@ -1,23 +1,195 @@
-import { ROUTES } from '../constants/routes';
+import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '../components/ui/PageHeader';
-import { EmptyState } from '../components/ui/EmptyState';
-import './ModulePage.css';
+import { WeeklyScheduleCard } from '../components/schedule/WeeklyScheduleCard';
+import { BookingRulesCard } from '../components/schedule/BookingRulesCard';
+import { BlockedDatesCard } from '../components/schedule/BlockedDatesCard';
+import './Horarios.css';
+
+const INITIAL_SCHEDULE = [
+    {
+        key: 'monday',
+        label: 'Lunes',
+        isOpen: true,
+        openTime: '09:00',
+        closeTime: '20:00',
+        hasBreak: true,
+        breakStart: '12:30',
+        breakEnd: '13:30',
+    },
+    {
+        key: 'tuesday',
+        label: 'Martes',
+        isOpen: true,
+        openTime: '09:00',
+        closeTime: '20:00',
+        hasBreak: true,
+        breakStart: '12:30',
+        breakEnd: '13:30',
+    },
+    {
+        key: 'wednesday',
+        label: 'Miércoles',
+        isOpen: true,
+        openTime: '09:00',
+        closeTime: '20:00',
+        hasBreak: true,
+        breakStart: '12:30',
+        breakEnd: '13:30',
+    },
+    {
+        key: 'thursday',
+        label: 'Jueves',
+        isOpen: true,
+        openTime: '09:00',
+        closeTime: '20:00',
+        hasBreak: true,
+        breakStart: '12:30',
+        breakEnd: '13:30',
+    },
+    {
+        key: 'friday',
+        label: 'Viernes',
+        isOpen: true,
+        openTime: '09:00',
+        closeTime: '20:00',
+        hasBreak: true,
+        breakStart: '12:30',
+        breakEnd: '13:30',
+    },
+    {
+        key: 'saturday',
+        label: 'Sábado',
+        isOpen: true,
+        openTime: '09:00',
+        closeTime: '20:00',
+        hasBreak: false,
+        breakStart: '12:30',
+        breakEnd: '13:30',
+    },
+    {
+        key: 'sunday',
+        label: 'Domingo',
+        isOpen: false,
+        openTime: '10:00',
+        closeTime: '16:00',
+        hasBreak: false,
+        breakStart: '13:00',
+        breakEnd: '14:00',
+    },
+];
+
+const INITIAL_RULES = {
+    isEmergencyPaused: false,
+    emergencyNote: '',
+    bufferMinutes: 5,
+    minLeadMinutes: 30,
+};
 
 export function Horarios() {
+    const [schedule, setSchedule] = useState(INITIAL_SCHEDULE);
+    const [rules, setRules] = useState(INITIAL_RULES);
+    const [blockedDates, setBlockedDates] = useState([]);
+    const [feedback, setFeedback] = useState('');
+
+    useEffect(() => {
+        if (!feedback) return undefined;
+        const timer = window.setTimeout(() => setFeedback(''), 3000);
+        return () => window.clearTimeout(timer);
+    }, [feedback]);
+
+    const openDaysCount = useMemo(
+        () => schedule.filter((day) => day.isOpen).length,
+        [schedule]
+    );
+
+    function handleUpdateDay(dayKey, patch) {
+        setSchedule((prev) =>
+            prev.map((day) => (day.key === dayKey ? { ...day, ...patch } : day))
+        );
+    }
+
+    function handleCopyDayToActive(sourceDayKey) {
+        const sourceDay = schedule.find((day) => day.key === sourceDayKey);
+        if (!sourceDay || !sourceDay.isOpen) return;
+
+        setSchedule((prev) =>
+            prev.map((day) =>
+                day.key !== sourceDayKey && day.isOpen
+                    ? {
+                        ...day,
+                        openTime: sourceDay.openTime,
+                        closeTime: sourceDay.closeTime,
+                        hasBreak: sourceDay.hasBreak,
+                        breakStart: sourceDay.breakStart,
+                        breakEnd: sourceDay.breakEnd,
+                    }
+                    : day
+            )
+        );
+        setFeedback(
+            `Horario de ${sourceDay.label.toLowerCase()} aplicado a todos los días activos.`
+        );
+    }
+
+    function handleUpdateRules(patch) {
+        setRules((prev) => ({ ...prev, ...patch }));
+    }
+
+    function handleAddBlock(newBlock) {
+        setBlockedDates((prev) => [
+            { id: crypto.randomUUID(), ...newBlock },
+            ...prev,
+        ]);
+        setFeedback('Bloqueo agregado a tu disponibilidad.');
+    }
+
+    function handleRemoveBlock(blockId) {
+        setBlockedDates((prev) => prev.filter((item) => item.id !== blockId));
+        setFeedback('Bloqueo eliminado.');
+    }
+
     return (
-        <div className="module-page">
+        <div className="horarios-page">
             <PageHeader
                 title="Horarios"
-                description="Establece tus días laborables, bloques de atención, descansos y días libres."
+                description="Configura tu jornada laboral, tiempos entre citas, pausas de emergencia y días libres."
             />
 
-            <EmptyState
-                icon="schedule"
-                title="Horarios de trabajo pendientes"
-                description="Aquí configurarás la disponibilidad semanal de tu barbería para determinar en qué franjas horarias pueden agendarse citas."
-                actionLabel="Revisar Configuración"
-                actionTo={ROUTES.CONFIGURACION}
-            />
+            <div className="horarios-status-bar">
+                <span className="horarios-status-bar__summary">
+                    Días laborales activos: <strong>{openDaysCount} de 7</strong> · Margen entre citas:{' '}
+                    <strong>{rules.bufferMinutes} min</strong>
+                </span>
+
+                {feedback && (
+                    <span className="horarios-status-bar__feedback" role="status">
+                        {feedback}
+                    </span>
+                )}
+            </div>
+
+            <div className="horarios-grid">
+                <WeeklyScheduleCard
+                    schedule={schedule}
+                    onUpdateDay={handleUpdateDay}
+                    onCopyDayToActive={handleCopyDayToActive}
+                />
+
+                <div className="horarios-sidebar">
+                    <BookingRulesCard rules={rules} onUpdateRules={handleUpdateRules} />
+
+                    <BlockedDatesCard
+                        blockedDates={blockedDates}
+                        onAddBlock={handleAddBlock}
+                        onRemoveBlock={handleRemoveBlock}
+                    />
+                </div>
+            </div>
+
+            <p className="horarios-note">
+                Nota técnica: La disponibilidad se gestiona actualmente en memoria de sesión para
+                validar la interfaz antes de conectar la base de datos en Supabase.
+            </p>
         </div>
     );
 }
