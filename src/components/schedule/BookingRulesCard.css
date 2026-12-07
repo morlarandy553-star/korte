@@ -40,7 +40,7 @@
 }
 
 .emergency-box--paused {
-    border-color: #e5484d;
+    border-color: var(--color-error);
     background-color: rgba(229, 72, 77, 0.08);
 }
 
@@ -86,14 +86,14 @@
 
 .emergency-box__badge--open {
     border-color: var(--color-accent);
-    background-color: rgba(184, 214, 107, 0.14);
+    background-color: var(--color-accent-subtle);
     color: var(--color-text-primary);
 }
 
 .emergency-box__badge--paused {
-    border-color: #e5484d;
+    border-color: var(--color-error);
     background-color: rgba(229, 72, 77, 0.16);
-    color: #e5484d;
+    color: var(--color-error);
 }
 
 .emergency-box__desc {
@@ -121,13 +121,13 @@
 }
 
 .emergency-box__btn:hover {
-    border-color: #e5484d;
+    border-color: var(--color-error);
 }
 
 .emergency-box__btn--resume {
     border-color: var(--color-accent);
     background-color: var(--color-accent);
-    color: #111310;
+    color: var(--color-text-on-accent);
 }
 
 .emergency-box__note-group {
@@ -156,7 +156,6 @@
 }
 
 .emergency-box__note-input:focus {
-    outline: none;
     border-color: var(--color-accent);
 }
 
@@ -207,7 +206,7 @@
 
 .rules-option-btn--selected {
     border-color: var(--color-accent);
-    background-color: rgba(184, 214, 107, 0.14);
+    background-color: var(--color-accent-subtle);
     color: var(--color-text-primary);
     font-weight: var(--font-semibold);
 }

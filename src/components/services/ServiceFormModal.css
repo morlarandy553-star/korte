@@ -121,7 +121,6 @@
 
 .service-field__input:focus,
 .service-field__textarea:focus {
-    outline: none;
     border-color: var(--color-accent);
 }
 
@@ -151,7 +150,7 @@
 
 .service-field__preset-btn--selected {
     border-color: var(--color-accent);
-    background-color: rgba(184, 214, 107, 0.14);
+    background-color: var(--color-accent-subtle);
     color: var(--color-text-primary);
     font-weight: var(--font-semibold);
 }
@@ -179,7 +178,7 @@
 .service-field__error {
     margin: 0;
     font-size: var(--text-secondary);
-    color: #e5484d;
+    color: var(--color-error);
 }
 
 .service-modal__footer {
@@ -217,7 +216,7 @@
 .service-modal__btn--primary {
     background-color: var(--color-accent);
     border-color: var(--color-accent);
-    color: #111310;
+    color: var(--color-text-on-accent);
 }
 
 .service-modal__btn--primary:hover {
