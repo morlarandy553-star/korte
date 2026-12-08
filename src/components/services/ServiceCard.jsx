@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import './ServiceCard.css';
 
 function formatPriceRD(amount) {
+    const hasDecimals = Number(amount) % 1 !== 0;
     return new Intl.NumberFormat('es-DO', {
         style: 'currency',
         currency: 'DOP',
-        maximumFractionDigits: 0,
+        minimumFractionDigits: hasDecimals ? 2 : 0,
+        maximumFractionDigits: 2,
     }).format(amount);
 }
 
@@ -67,6 +69,7 @@ export function ServiceCard({ service, onEdit, onToggleActive, onDelete }) {
                 <button
                     type="button"
                     className="service-card__btn"
+                    aria-label={`Editar ${service.name}`}
                     onClick={() => onEdit(service)}
                 >
                     Editar
@@ -75,6 +78,11 @@ export function ServiceCard({ service, onEdit, onToggleActive, onDelete }) {
                 <button
                     type="button"
                     className="service-card__btn"
+                    aria-label={
+                        service.isActive
+                            ? `Desactivar ${service.name}`
+                            : `Activar ${service.name}`
+                    }
                     onClick={() => onToggleActive(service.id)}
                 >
                     {service.isActive ? 'Desactivar' : 'Activar'}
@@ -85,7 +93,11 @@ export function ServiceCard({ service, onEdit, onToggleActive, onDelete }) {
                     className={`service-card__btn service-card__btn--danger ${confirmDelete ? 'service-card__btn--confirming' : ''
                         }`}
                     onClick={handleDeleteClick}
-                    aria-label={`Eliminar ${service.name}`}
+                    aria-label={
+                        confirmDelete
+                            ? `Confirmar eliminación de ${service.name}`
+                            : `Eliminar ${service.name}`
+                    }
                 >
                     {confirmDelete ? '¿Confirmar?' : 'Eliminar'}
                 </button>

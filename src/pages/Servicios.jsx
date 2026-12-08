@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+﻿import { useMemo, useState } from 'react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ServiceCard } from '../components/services/ServiceCard';
@@ -88,6 +88,7 @@ export function Servicios() {
                             type="button"
                             className={`servicios-filter-btn ${filter === item.id ? 'servicios-filter-btn--active' : ''
                                 }`}
+                            aria-pressed={filter === item.id}
                             onClick={() => setFilter(item.id)}
                         >
                             {item.label} ({counts[item.id]})
@@ -132,13 +133,15 @@ export function Servicios() {
 
             <p className="servicios-note">
                 Nota técnica: Los servicios se gestionan actualmente en memoria de sesión para validar
-                la interfaz antes de conectar la base de datos en Supabase.
+                la interfaz. Al editar precio o duración, los cambios aplicarán a todas las reservas
+                agendadas a partir de ese momento (sin alterar el historial de cobros ya realizados).
             </p>
 
             <ServiceFormModal
                 key={isModalOpen ? (editingService?.id ?? 'new') : 'closed'}
                 isOpen={isModalOpen}
                 initialService={editingService}
+                existingServices={services}
                 onClose={() => {
                     setIsModalOpen(false);
                     setEditingService(null);

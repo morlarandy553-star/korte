@@ -1,4 +1,4 @@
-﻿import { useCallback, useId, useState } from 'react';
+﻿import { useCallback, useId, useRef, useState } from 'react';
 import { Outlet } from 'react-router-dom';
 import Sidebar from '../components/navigation/Sidebar';
 import MobileNavigation from '../components/navigation/MobileNavigation';
@@ -9,9 +9,15 @@ import './MainLayout.css';
 export function MainLayout() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuId = useId();
+  const menuButtonRef = useRef(null);
 
-  const closeMenu = useCallback(() => {
+  const closeMenu = useCallback(({ restoreFocus = false } = {}) => {
     setIsMenuOpen(false);
+    if (restoreFocus) {
+      window.requestAnimationFrame(() => {
+        menuButtonRef.current?.focus();
+      });
+    }
   }, []);
 
   const toggleMenu = () => {
@@ -32,6 +38,7 @@ export function MainLayout() {
               </div>
 
               <button
+                ref={menuButtonRef}
                 type="button"
                 className="app-header__menu-button"
                 aria-label={isMenuOpen ? 'Cerrar menú' : 'Abrir menú'}

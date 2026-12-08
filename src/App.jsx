@@ -28,7 +28,7 @@ export default function App() {
           <Route path={ROUTES.CONFIGURACION} element={<Configuracion />} />
 
           {import.meta.env.DEV && (
-            <Route path={ROUTES.SISTEMA_DISENO} element={<DesignSystem />} />
+            <Route path={ROUTES.DESIGN_SYSTEM} element={<DesignSystem />} />
           )}
 
           <Route path="*" element={<NotFound />} />

@@ -1,11 +1,11 @@
-﻿import { NavLink } from 'react-router-dom';
+import { NavLink } from 'react-router-dom';
 import { PRIMARY_NAV_ITEMS, SECONDARY_NAV_ITEMS, ROUTES } from '../../constants/routes';
 import { AppIcon } from '../icons/AppIcon';
 import './Sidebar.css';
 
 export default function Sidebar() {
     return (
-        <aside className="sidebar" aria-label="NavegaciÃ³n principal">
+        <aside className="sidebar" aria-label="Navegación principal">
             <div className="sidebar__brand">
                 <NavLink to={ROUTES.INICIO} className="sidebar__brand-link">
                     <span className="sidebar__logo-mark" aria-hidden="true" />

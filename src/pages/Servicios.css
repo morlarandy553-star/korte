@@ -1,4 +1,4 @@
-.servicios-page {
+﻿.servicios-page {
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
@@ -21,7 +21,7 @@
 .servicios-filter-btn {
     display: inline-flex;
     align-items: center;
-    height: 2.25rem;
+    min-height: 2.5rem;
     padding: 0 var(--space-3);
     border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
@@ -43,7 +43,7 @@
 
 .servicios-filter-btn--active {
     border-color: var(--color-accent);
-    background-color: rgba(184, 214, 107, 0.14);
+    background-color: var(--color-accent-subtle);
     color: var(--color-text-primary);
     font-weight: var(--font-semibold);
 }
@@ -53,12 +53,12 @@
     align-items: center;
     justify-content: center;
     gap: var(--space-2);
-    height: 2.5rem;
+    min-height: 2.75rem;
     padding: 0 var(--space-4);
     border-radius: var(--radius-control);
     border: 1px solid var(--color-accent);
     background-color: var(--color-accent);
-    color: #111310;
+    color: var(--color-text-on-accent);
     font-size: var(--text-body);
     font-weight: var(--font-semibold);
     cursor: pointer;

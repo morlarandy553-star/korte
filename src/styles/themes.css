@@ -11,6 +11,7 @@
   --color-border: #E5E6DF;
 
   --color-accent: #B8D66B;
+  --color-accent-subtle: rgba(184, 214, 107, 0.14);
   --color-text-on-accent: #171918;
 
   --color-error: #B93834;
@@ -38,6 +39,7 @@
   --color-border: #343B36;
 
   --color-accent: #B8D66B;
+  --color-accent-subtle: rgba(184, 214, 107, 0.14);
   --color-text-on-accent: #171918;
 
   --color-error: #E57373;
