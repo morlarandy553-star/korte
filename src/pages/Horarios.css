@@ -1,4 +1,4 @@
-.horarios-page {
+﻿.horarios-page {
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
@@ -14,6 +14,12 @@
     border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
     background-color: var(--color-surface);
+    transition: border-color var(--transition-fast), background-color var(--transition-fast);
+}
+
+.horarios-status-bar--paused {
+    border-color: var(--color-error);
+    background-color: var(--color-error-bg);
 }
 
 .horarios-status-bar__summary {

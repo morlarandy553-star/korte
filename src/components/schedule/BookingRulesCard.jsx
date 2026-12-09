@@ -1,4 +1,4 @@
-import './BookingRulesCard.css';
+﻿import './BookingRulesCard.css';
 
 const BUFFER_OPTIONS = [
     { value: 0, label: 'Sin margen (0 min)' },
@@ -14,7 +14,7 @@ const LEAD_TIME_OPTIONS = [
     { value: 120, label: '2 horas antes' },
 ];
 
-export function BookingRulesCard({ rules, onUpdateRules }) {
+export function BookingRulesCard({ rules, onUpdateRules, onToggleEmergency }) {
     return (
         <section className="rules-card" aria-labelledby="booking-rules-title">
             <div className="rules-card__header">
@@ -36,8 +36,8 @@ export function BookingRulesCard({ rules, onUpdateRules }) {
                             <h3 className="emergency-box__title">Agenda del día</h3>
                             <span
                                 className={`emergency-box__badge ${rules.isEmergencyPaused
-                                        ? 'emergency-box__badge--paused'
-                                        : 'emergency-box__badge--open'
+                                    ? 'emergency-box__badge--paused'
+                                    : 'emergency-box__badge--open'
                                     }`}
                             >
                                 {rules.isEmergencyPaused ? 'Pausada' : 'Recibiendo citas'}
@@ -46,7 +46,7 @@ export function BookingRulesCard({ rules, onUpdateRules }) {
                         <p className="emergency-box__desc">
                             {rules.isEmergencyPaused
                                 ? 'Las nuevas reservas están detenidas hasta que vuelvas a activar la agenda.'
-                                : 'Si debes salir de emergencia sin hora fija de regreso, pausa las reservas con un toque.'}
+                                : 'Si debes salir de emergencia o almorzar sin hora fija de regreso, pausa las reservas con un toque.'}
                         </p>
                     </div>
 
@@ -54,9 +54,8 @@ export function BookingRulesCard({ rules, onUpdateRules }) {
                         type="button"
                         className={`emergency-box__btn ${rules.isEmergencyPaused ? 'emergency-box__btn--resume' : ''
                             }`}
-                        onClick={() =>
-                            onUpdateRules({ isEmergencyPaused: !rules.isEmergencyPaused })
-                        }
+                        aria-pressed={rules.isEmergencyPaused}
+                        onClick={onToggleEmergency}
                     >
                         {rules.isEmergencyPaused ? 'Reanudar agenda' : 'Pausar ahora'}
                     </button>
@@ -71,7 +70,7 @@ export function BookingRulesCard({ rules, onUpdateRules }) {
                             id="emergency-note"
                             type="text"
                             className="emergency-box__note-input"
-                            placeholder="Ej. Salí por diligencia personal, regreso en la tarde."
+                            placeholder="Ej. En almuerzo, vuelvo en breve."
                             value={rules.emergencyNote}
                             onChange={(event) =>
                                 onUpdateRules({ emergencyNote: event.target.value })
@@ -82,50 +81,56 @@ export function BookingRulesCard({ rules, onUpdateRules }) {
             </div>
 
             <div className="rules-group">
-                <span className="rules-group__label">Margen entre citas (buffer)</span>
+                <span id="buffer-group-label" className="rules-group__label">
+                    Margen entre citas (buffer)
+                </span>
                 <p className="rules-group__help">
                     Tiempo automático que se bloquea después de cada corte para limpiar la estación.
                 </p>
-                <div className="rules-options" role="group" aria-label="Margen entre citas">
-                    {BUFFER_OPTIONS.map((option) => (
-                        <button
-                            key={option.value}
-                            type="button"
-                            className={`rules-option-btn ${rules.bufferMinutes === option.value
-                                    ? 'rules-option-btn--selected'
-                                    : ''
-                                }`}
-                            onClick={() => onUpdateRules({ bufferMinutes: option.value })}
-                        >
-                            {option.label}
-                        </button>
-                    ))}
+                <div className="rules-options" role="group" aria-labelledby="buffer-group-label">
+                    {BUFFER_OPTIONS.map((option) => {
+                        const isSelected = rules.bufferMinutes === option.value;
+                        return (
+                            <button
+                                key={option.value}
+                                type="button"
+                                aria-pressed={isSelected}
+                                className={`rules-option-btn ${isSelected ? 'rules-option-btn--selected' : ''}`}
+                                onClick={() => onUpdateRules({ bufferMinutes: option.value })}
+                            >
+                                {option.label}
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
             <div className="rules-group">
-                <span className="rules-group__label">Anticipación mínima para agendar</span>
+                <span id="lead-time-group-label" className="rules-group__label">
+                    Anticipación mínima para agendar
+                </span>
                 <p className="rules-group__help">
                     Evita que un cliente reserve un turno con pocos minutos de diferencia sin avisar.
                 </p>
                 <div
                     className="rules-options"
                     role="group"
-                    aria-label="Anticipación mínima para agendar"
+                    aria-labelledby="lead-time-group-label"
                 >
-                    {LEAD_TIME_OPTIONS.map((option) => (
-                        <button
-                            key={option.value}
-                            type="button"
-                            className={`rules-option-btn ${rules.minLeadMinutes === option.value
-                                    ? 'rules-option-btn--selected'
-                                    : ''
-                                }`}
-                            onClick={() => onUpdateRules({ minLeadMinutes: option.value })}
-                        >
-                            {option.label}
-                        </button>
-                    ))}
+                    {LEAD_TIME_OPTIONS.map((option) => {
+                        const isSelected = rules.minLeadMinutes === option.value;
+                        return (
+                            <button
+                                key={option.value}
+                                type="button"
+                                aria-pressed={isSelected}
+                                className={`rules-option-btn ${isSelected ? 'rules-option-btn--selected' : ''}`}
+                                onClick={() => onUpdateRules({ minLeadMinutes: option.value })}
+                            >
+                                {option.label}
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
         </section>

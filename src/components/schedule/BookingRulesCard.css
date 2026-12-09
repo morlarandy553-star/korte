@@ -1,4 +1,4 @@
-.rules-card {
+﻿.rules-card {
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
@@ -41,7 +41,7 @@
 
 .emergency-box--paused {
     border-color: var(--color-error);
-    background-color: rgba(229, 72, 77, 0.08);
+    background-color: var(--color-error-bg);
 }
 
 .emergency-box__top {
@@ -92,7 +92,7 @@
 
 .emergency-box__badge--paused {
     border-color: var(--color-error);
-    background-color: rgba(229, 72, 77, 0.16);
+    background-color: var(--color-error-bg);
     color: var(--color-error);
 }
 
@@ -107,7 +107,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 2.25rem;
+    min-height: 2.5rem;
     padding: 0 var(--space-4);
     border-radius: var(--radius-control);
     border: 1px solid var(--color-border);
@@ -146,7 +146,7 @@
 
 .emergency-box__note-input {
     width: 100%;
-    height: 2.25rem;
+    height: 2.5rem;
     padding: 0 var(--space-3);
     border-radius: var(--radius-sm);
     border: 1px solid var(--color-border);
@@ -187,7 +187,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 2.125rem;
+    min-height: 2.5rem;
     padding: 0 var(--space-3);
     border-radius: var(--radius-sm);
     border: 1px solid var(--color-border);

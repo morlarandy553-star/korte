@@ -1,4 +1,4 @@
-import './WeeklyScheduleCard.css';
+﻿import './WeeklyScheduleCard.css';
 
 function getDayValidationError(day) {
     if (!day.isOpen) return '';
@@ -35,11 +35,12 @@ export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive })
             <div className="weekly-list">
                 {schedule.map((day) => {
                     const error = getDayValidationError(day);
+                    const errorId = `${day.key}-schedule-error`;
 
                     return (
                         <div
                             key={day.key}
-                            className={`day-row ${!day.isOpen ? 'day-row--closed' : ''}`}
+                            className={`day-row ${!day.isOpen ? 'day-row--closed' : ''} ${error ? 'day-row--invalid' : ''}`}
                         >
                             <div className="day-row__top">
                                 <label className="day-row__toggle">
@@ -66,6 +67,8 @@ export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive })
                                                 type="time"
                                                 className="day-row__time-input"
                                                 value={day.openTime}
+                                                aria-invalid={Boolean(error)}
+                                                aria-describedby={error ? errorId : undefined}
                                                 onChange={(event) =>
                                                     onUpdateDay(day.key, { openTime: event.target.value })
                                                 }
@@ -81,6 +84,8 @@ export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive })
                                                 type="time"
                                                 className="day-row__time-input"
                                                 value={day.closeTime}
+                                                aria-invalid={Boolean(error)}
+                                                aria-describedby={error ? errorId : undefined}
                                                 onChange={(event) =>
                                                     onUpdateDay(day.key, { closeTime: event.target.value })
                                                 }
@@ -89,8 +94,13 @@ export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive })
 
                                         <button
                                             type="button"
-                                            className={`day-row__break-toggle ${day.hasBreak ? 'day-row__break-toggle--active' : ''
-                                                }`}
+                                            className={`day-row__break-toggle ${day.hasBreak ? 'day-row__break-toggle--active' : ''}`}
+                                            aria-pressed={day.hasBreak}
+                                            aria-label={
+                                                day.hasBreak
+                                                    ? `Quitar descanso del ${day.label.toLowerCase()}`
+                                                    : `Agregar descanso el ${day.label.toLowerCase()}`
+                                            }
                                             onClick={() =>
                                                 onUpdateDay(day.key, { hasBreak: !day.hasBreak })
                                             }
@@ -102,6 +112,7 @@ export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive })
                                             <button
                                                 type="button"
                                                 className="weekly-card__copy-btn"
+                                                aria-label={`Aplicar horario de ${day.label.toLowerCase()} a todos los días activos`}
                                                 onClick={() => onCopyDayToActive(day.key)}
                                             >
                                                 Aplicar a días activos
@@ -123,6 +134,8 @@ export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive })
                                             type="time"
                                             className="day-row__time-input"
                                             value={day.breakStart}
+                                            aria-invalid={Boolean(error)}
+                                            aria-describedby={error ? errorId : undefined}
                                             onChange={(event) =>
                                                 onUpdateDay(day.key, { breakStart: event.target.value })
                                             }
@@ -138,6 +151,8 @@ export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive })
                                             type="time"
                                             className="day-row__time-input"
                                             value={day.breakEnd}
+                                            aria-invalid={Boolean(error)}
+                                            aria-describedby={error ? errorId : undefined}
                                             onChange={(event) =>
                                                 onUpdateDay(day.key, { breakEnd: event.target.value })
                                             }
@@ -146,7 +161,11 @@ export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive })
                                 </div>
                             )}
 
-                            {error && <p className="day-row__error">{error}</p>}
+                            {error && (
+                                <p id={errorId} className="day-row__error" role="alert">
+                                    {error}
+                                </p>
+                            )}
                         </div>
                     );
                 })}

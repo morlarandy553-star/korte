@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import './BlockedDatesCard.css';
 
 function getTodayISO() {
@@ -57,6 +57,11 @@ function BlockedItem({ item, onRemove }) {
                 type="button"
                 className={`blocked-item__remove-btn ${confirming ? 'blocked-item__remove-btn--confirming' : ''
                     }`}
+                aria-label={
+                    confirming
+                        ? `Confirmar eliminación de bloqueo ${titleLabel}`
+                        : `Quitar bloqueo ${titleLabel}`
+                }
                 onClick={handleClick}
             >
                 {confirming ? '¿Confirmar?' : 'Quitar'}
@@ -71,9 +76,15 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
     const [startDate, setStartDate] = useState(today);
     const [endDate, setEndDate] = useState('');
     const [startTime, setStartTime] = useState('14:00');
-    const [endTime, setEndTime] = useState('20:00');
+    const [endTime, setEndTime] = useState('15:00');
     const [reason, setReason] = useState('');
     const [error, setError] = useState('');
+
+    const sortedBlocks = [...blockedDates].sort((a, b) => {
+        const keyA = `${a.startDate}-${a.startTime || '00:00'}`;
+        const keyB = `${b.startDate}-${b.startTime || '00:00'}`;
+        return keyA.localeCompare(keyB);
+    });
 
     function handleSubmit(event) {
         event.preventDefault();
@@ -84,21 +95,53 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
             return;
         }
 
+        if (startDate < today) {
+            setError('No puedes bloquear fechas que ya pasaron.');
+            return;
+        }
+
         if (mode === 'full-day') {
-            if (endDate && endDate < startDate) {
+            const resolvedEndDate = endDate || startDate;
+
+            if (resolvedEndDate < startDate) {
                 setError('La fecha final no puede ser anterior a la fecha de inicio.');
+                return;
+            }
+
+            const isDuplicate = blockedDates.some(
+                (item) =>
+                    item.mode === 'full-day' &&
+                    item.startDate === startDate &&
+                    (item.endDate || item.startDate) === resolvedEndDate
+            );
+
+            if (isDuplicate) {
+                setError('Ya tienes un bloqueo registrado para esa misma fecha.');
                 return;
             }
 
             onAddBlock({
                 mode: 'full-day',
                 startDate,
-                endDate: endDate || startDate,
+                endDate: resolvedEndDate,
                 reason: reason.trim(),
             });
         } else {
             if (!startTime || !endTime || endTime <= startTime) {
                 setError('La hora de fin debe ser posterior a la hora de inicio.');
+                return;
+            }
+
+            const isDuplicate = blockedDates.some(
+                (item) =>
+                    item.mode === 'hours' &&
+                    item.startDate === startDate &&
+                    item.startTime === startTime &&
+                    item.endTime === endTime
+            );
+
+            if (isDuplicate) {
+                setError('Ya existe un bloqueo idéntico en ese horario.');
                 return;
             }
 
@@ -122,7 +165,7 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                     Bloqueos y días libres
                 </h2>
                 <p className="blocked-card__subtitle">
-                    Cierra fechas completas por feriados o bloquea horas específicas si debes salir.
+                    Cierra fechas completas por feriados o bloquea horas específicas si debes salir o almorzar.
                 </p>
             </div>
 
@@ -132,6 +175,7 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                         type="button"
                         className={`blocked-form__mode-btn ${mode === 'full-day' ? 'blocked-form__mode-btn--active' : ''
                             }`}
+                        aria-pressed={mode === 'full-day'}
                         onClick={() => {
                             setMode('full-day');
                             setError('');
@@ -143,6 +187,7 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                         type="button"
                         className={`blocked-form__mode-btn ${mode === 'hours' ? 'blocked-form__mode-btn--active' : ''
                             }`}
+                        aria-pressed={mode === 'hours'}
                         onClick={() => {
                             setMode('hours');
                             setError('');
@@ -151,6 +196,12 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                         Por horas
                     </button>
                 </div>
+
+                <p className="blocked-form__hint">
+                    {mode === 'hours'
+                        ? 'Solo cierra esa franja horaria; el resto del día sigue abierto para recibir citas.'
+                        : 'Cierra la fecha completa desde la apertura hasta el cierre.'}
+                </p>
 
                 {mode === 'full-day' ? (
                     <div className="blocked-form__row">
@@ -161,8 +212,10 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                             <input
                                 id="block-start-date"
                                 type="date"
+                                min={today}
                                 className="blocked-field__input"
                                 value={startDate}
+                                aria-invalid={Boolean(error)}
                                 onChange={(event) => setStartDate(event.target.value)}
                             />
                         </div>
@@ -174,9 +227,10 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                             <input
                                 id="block-end-date"
                                 type="date"
-                                min={startDate}
+                                min={startDate || today}
                                 className="blocked-field__input"
                                 value={endDate}
+                                aria-invalid={Boolean(error)}
                                 onChange={(event) => setEndDate(event.target.value)}
                             />
                         </div>
@@ -190,8 +244,10 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                             <input
                                 id="block-hours-date"
                                 type="date"
+                                min={today}
                                 className="blocked-field__input"
                                 value={startDate}
+                                aria-invalid={Boolean(error)}
                                 onChange={(event) => setStartDate(event.target.value)}
                             />
                         </div>
@@ -206,6 +262,7 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                                     type="time"
                                     className="blocked-field__input"
                                     value={startTime}
+                                    aria-invalid={Boolean(error)}
                                     onChange={(event) => setStartTime(event.target.value)}
                                 />
                             </div>
@@ -219,6 +276,7 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                                     type="time"
                                     className="blocked-field__input"
                                     value={endTime}
+                                    aria-invalid={Boolean(error)}
                                     onChange={(event) => setEndTime(event.target.value)}
                                 />
                             </div>
@@ -234,26 +292,30 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                         id="block-reason"
                         type="text"
                         className="blocked-field__input"
-                        placeholder="Ej. Día feriado, Diligencia personal, Vacaciones..."
+                        placeholder="Ej. Almuerzo, Día feriado, Diligencia personal..."
                         value={reason}
                         onChange={(event) => setReason(event.target.value)}
                     />
                 </div>
 
-                {error && <p className="blocked-form__error">{error}</p>}
+                {error && (
+                    <p className="blocked-form__error" role="alert">
+                        {error}
+                    </p>
+                )}
 
                 <button type="submit" className="blocked-form__submit">
                     + Agregar bloqueo
                 </button>
             </form>
 
-            {blockedDates.length === 0 ? (
+            {sortedBlocks.length === 0 ? (
                 <p className="blocked-empty">
                     No hay bloqueos programados. Tu disponibilidad se rige por tu jornada semanal.
                 </p>
             ) : (
                 <ul className="blocked-list">
-                    {blockedDates.map((item) => (
+                    {sortedBlocks.map((item) => (
                         <BlockedItem key={item.id} item={item} onRemove={onRemoveBlock} />
                     ))}
                 </ul>

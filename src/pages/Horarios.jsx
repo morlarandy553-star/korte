@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { WeeklyScheduleCard } from '../components/schedule/WeeklyScheduleCard';
 import { BookingRulesCard } from '../components/schedule/BookingRulesCard';
@@ -85,6 +85,16 @@ const INITIAL_RULES = {
     minLeadMinutes: 30,
 };
 
+function hasDayError(day) {
+    if (!day.isOpen) return false;
+    if (day.closeTime <= day.openTime) return true;
+    if (day.hasBreak) {
+        if (day.breakEnd <= day.breakStart) return true;
+        if (day.breakStart <= day.openTime || day.breakEnd >= day.closeTime) return true;
+    }
+    return false;
+}
+
 export function Horarios() {
     const [schedule, setSchedule] = useState(INITIAL_SCHEDULE);
     const [rules, setRules] = useState(INITIAL_RULES);
@@ -93,12 +103,17 @@ export function Horarios() {
 
     useEffect(() => {
         if (!feedback) return undefined;
-        const timer = window.setTimeout(() => setFeedback(''), 3000);
+        const timer = window.setTimeout(() => setFeedback(''), 3200);
         return () => window.clearTimeout(timer);
     }, [feedback]);
 
     const openDaysCount = useMemo(
         () => schedule.filter((day) => day.isOpen).length,
+        [schedule]
+    );
+
+    const invalidDaysCount = useMemo(
+        () => schedule.filter((day) => hasDayError(day)).length,
         [schedule]
     );
 
@@ -135,6 +150,18 @@ export function Horarios() {
         setRules((prev) => ({ ...prev, ...patch }));
     }
 
+    function handleToggleEmergency() {
+        setRules((prev) => {
+            const nextPaused = !prev.isEmergencyPaused;
+            setFeedback(
+                nextPaused
+                    ? 'Agenda pausada: no se recibirán nuevas reservas.'
+                    : 'Agenda reanudada: ya puedes recibir citas.'
+            );
+            return { ...prev, isEmergencyPaused: nextPaused };
+        });
+    }
+
     function handleAddBlock(newBlock) {
         setBlockedDates((prev) => [
             { id: crypto.randomUUID(), ...newBlock },
@@ -155,10 +182,30 @@ export function Horarios() {
                 description="Configura tu jornada laboral, tiempos entre citas, pausas de emergencia y días libres."
             />
 
-            <div className="horarios-status-bar">
+            <div
+                className={`horarios-status-bar ${rules.isEmergencyPaused ? 'horarios-status-bar--paused' : ''
+                    }`}
+            >
                 <span className="horarios-status-bar__summary">
-                    Días laborales activos: <strong>{openDaysCount} de 7</strong> · Margen entre citas:{' '}
-                    <strong>{rules.bufferMinutes} min</strong>
+                    {rules.isEmergencyPaused ? (
+                        <>
+                            <strong>Agenda pausada temporalmente</strong> · No se reciben citas nuevas
+                        </>
+                    ) : invalidDaysCount > 0 ? (
+                        <>
+                            <strong>
+                                Revisa {invalidDaysCount}{' '}
+                                {invalidDaysCount === 1 ? 'día' : 'días'} con horario inválido
+                            </strong>{' '}
+                            en la jornada semanal
+                        </>
+                    ) : (
+                        <>
+                            Días laborales activos: <strong>{openDaysCount} de 7</strong> · Margen entre
+                            citas: <strong>{rules.bufferMinutes} min</strong> · Bloqueos:{' '}
+                            <strong>{blockedDates.length}</strong>
+                        </>
+                    )}
                 </span>
 
                 {feedback && (
@@ -176,7 +223,11 @@ export function Horarios() {
                 />
 
                 <div className="horarios-sidebar">
-                    <BookingRulesCard rules={rules} onUpdateRules={handleUpdateRules} />
+                    <BookingRulesCard
+                        rules={rules}
+                        onUpdateRules={handleUpdateRules}
+                        onToggleEmergency={handleToggleEmergency}
+                    />
 
                     <BlockedDatesCard
                         blockedDates={blockedDates}
