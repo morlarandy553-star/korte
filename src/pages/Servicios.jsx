@@ -3,6 +3,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ServiceCard } from '../components/services/ServiceCard';
 import { ServiceFormModal } from '../components/services/ServiceFormModal';
+import { useKorte } from '../context/useKorte';
 import './Servicios.css';
 
 const FILTERS = [
@@ -12,7 +13,14 @@ const FILTERS = [
 ];
 
 export function Servicios() {
-    const [services, setServices] = useState([]);
+    const {
+        services,
+        createService,
+        updateService,
+        toggleServiceActive,
+        deleteService,
+    } = useKorte();
+
     const [filter, setFilter] = useState('all');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingService, setEditingService] = useState(null);
@@ -44,33 +52,13 @@ export function Servicios() {
 
     function handleSaveService(formData) {
         if (editingService) {
-            setServices((prev) =>
-                prev.map((item) =>
-                    item.id === editingService.id ? { ...item, ...formData } : item
-                )
-            );
+            updateService(editingService.id, formData);
         } else {
-            const newService = {
-                id: crypto.randomUUID(),
-                ...formData,
-            };
-            setServices((prev) => [newService, ...prev]);
+            createService(formData);
         }
 
         setIsModalOpen(false);
         setEditingService(null);
-    }
-
-    function handleToggleActive(serviceId) {
-        setServices((prev) =>
-            prev.map((item) =>
-                item.id === serviceId ? { ...item, isActive: !item.isActive } : item
-            )
-        );
-    }
-
-    function handleDeleteService(serviceId) {
-        setServices((prev) => prev.filter((item) => item.id !== serviceId));
     }
 
     return (
@@ -124,17 +112,16 @@ export function Servicios() {
                             key={service.id}
                             service={service}
                             onEdit={handleOpenEdit}
-                            onToggleActive={handleToggleActive}
-                            onDelete={handleDeleteService}
+                            onToggleActive={toggleServiceActive}
+                            onDelete={deleteService}
                         />
                     ))}
                 </div>
             )}
 
             <p className="servicios-note">
-                Nota técnica: Los servicios se gestionan actualmente en memoria de sesión para validar
-                la interfaz. Al editar precio o duración, los cambios aplicarán a todas las reservas
-                agendadas a partir de ese momento (sin alterar el historial de cobros ya realizados).
+                Los servicios marcados como <strong>Activos</strong> se muestran automáticamente en
+                el enlace público de reservas y en el formulario de citas.
             </p>
 
             <ServiceFormModal

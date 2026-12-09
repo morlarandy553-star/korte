@@ -1,6 +1,6 @@
-export const ROUTES = {
+﻿export const ROUTES = {
   ROOT: '/',
-  HOME: '/', // Temporal hasta la Tarea 6, donde '/' redirigirá a ROUTES.INICIO.
+  HOME: '/',
   INICIO: '/inicio',
   CITAS: '/citas',
   CALENDARIO: '/calendario',
@@ -9,6 +9,7 @@ export const ROUTES = {
   HORARIOS: '/horarios',
   ESTADISTICAS: '/estadisticas',
   CONFIGURACION: '/configuracion',
+  RESERVAR: '/reservar',
   DESIGN_SYSTEM: '/sistema-diseno',
 };
 
@@ -92,10 +93,6 @@ const DESIGN_SYSTEM_META = {
   description: 'Vista técnica de verificación de fundamentos visuales.',
 };
 
-/**
- * Devuelve los metadatos del módulo asociado a una ruta dada.
- * La ruta técnica /sistema-diseno solo se resuelve en desarrollo (import.meta.env.DEV).
- */
 export function getRouteMeta(pathname) {
   const navMatch = ALL_NAV_ITEMS.find((item) => item.path === pathname);
   if (navMatch) {

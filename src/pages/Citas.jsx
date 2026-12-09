@@ -2,14 +2,9 @@
 import { PageHeader } from '../components/ui/PageHeader';
 import { AppointmentCard } from '../components/appointments/AppointmentCard';
 import { AppointmentFormModal } from '../components/appointments/AppointmentFormModal';
+import { useKorte } from '../context/useKorte';
+import { getTodayISO } from '../utils/availability';
 import './Citas.css';
-
-const CATALOG_SERVICES = [
-    { id: 'srv-adultos', name: 'Corte adultos', price: 500, durationMinutes: 30 },
-    { id: 'srv-corte-barba', name: 'Corte + Barba', price: 750, durationMinutes: 45 },
-    { id: 'srv-barba', name: 'Arreglo de barba', price: 300, durationMinutes: 20 },
-    { id: 'srv-ninos', name: 'Corte niños', price: 400, durationMinutes: 30 },
-];
 
 const STATUS_FILTERS = [
     { key: 'all', label: 'Todas' },
@@ -17,14 +12,6 @@ const STATUS_FILTERS = [
     { key: 'completed', label: 'Completadas' },
     { key: 'cancelled', label: 'Canceladas' },
 ];
-
-function getTodayISO() {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-}
 
 function formatPriceRD(amount) {
     const hasDecimals = Number(amount) % 1 !== 0;
@@ -36,27 +23,17 @@ function formatPriceRD(amount) {
     }).format(amount);
 }
 
-function formatDateReadable(dateISO) {
-    const [year, month, day] = dateISO.split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-    return new Intl.DateTimeFormat('es-DO', {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-    }).format(date);
-}
-
-function addMinutesToTime(startTime, durationMinutes) {
-    const [hours, minutes] = startTime.split(':').map(Number);
-    const total = hours * 60 + minutes + Number(durationMinutes || 0);
-    const endHours = Math.floor(total / 60) % 24;
-    const endMinutes = total % 60;
-    return `${String(endHours).padStart(2, '0')}:${String(endMinutes).padStart(2, '0')}`;
-}
-
 export function Citas() {
+    const {
+        appointments,
+        activeServices,
+        services,
+        createAppointment,
+        updateAppointment,
+        changeAppointmentStatus,
+    } = useKorte();
+
     const today = getTodayISO();
-    const [appointments, setAppointments] = useState([]);
     const [dateScope, setDateScope] = useState('today');
     const [selectedDate, setSelectedDate] = useState(today);
     const [statusFilter, setStatusFilter] = useState('all');
@@ -139,17 +116,10 @@ export function Citas() {
 
     function handleSaveAppointment(payload) {
         if (editingAppointment) {
-            setAppointments((prev) =>
-                prev.map((item) =>
-                    item.id === editingAppointment.id ? { ...item, ...payload } : item
-                )
-            );
+            updateAppointment(editingAppointment.id, payload);
             setFeedback(`Cita de ${payload.clientName} reprogramada para las ${payload.startTime}.`);
         } else {
-            setAppointments((prev) => [
-                { id: crypto.randomUUID(), ...payload },
-                ...prev,
-            ]);
+            createAppointment({ ...payload, source: 'panel' });
             setFeedback(`Cita confirmada para ${payload.clientName} (${payload.startTime}).`);
         }
         handleCloseModal();
@@ -157,11 +127,7 @@ export function Citas() {
 
     function handleChangeStatus(appointmentId, nextStatus) {
         const target = appointments.find((item) => item.id === appointmentId);
-        setAppointments((prev) =>
-            prev.map((item) =>
-                item.id === appointmentId ? { ...item, status: nextStatus } : item
-            )
-        );
+        changeAppointmentStatus(appointmentId, nextStatus);
 
         if (!target) return;
         const messages = {
@@ -171,54 +137,63 @@ export function Citas() {
         setFeedback(messages[nextStatus] || 'Estado de cita actualizado.');
     }
 
+    async function handleCopyBookingLink() {
+        const bookingUrl = `${window.location.origin}/reservar`;
+        try {
+            await navigator.clipboard.writeText(bookingUrl);
+            setFeedback(`Enlace de reservas copiado: ${bookingUrl}`);
+        } catch {
+            setFeedback(`Enlace de reservas: ${bookingUrl}`);
+        }
+    }
+
     async function handleCopyWhatsAppInfo() {
-        const targetDate = dateScope === 'date' ? selectedDate : today;
-        const busySlots = appointments
-            .filter((item) => item.date === targetDate && item.status !== 'cancelled')
-            .sort((a, b) => a.startTime.localeCompare(b.startTime))
+        const bookingUrl = `${window.location.origin}/reservar`;
+        const catalogToShare = activeServices.length > 0 ? activeServices : services;
+        const servicesLines = catalogToShare
             .map(
-                (item) =>
-                    `• ${item.startTime} - ${addMinutesToTime(item.startTime, item.durationMinutes)}`
-            );
-
-        const servicesLines = CATALOG_SERVICES.map(
-            (srv) => `• ${srv.name}: ${formatPriceRD(srv.price)} (${srv.durationMinutes} min)`
-        ).join('\n');
-
-        const availabilityText =
-            busySlots.length === 0
-                ? `Para el ${formatDateReadable(targetDate)} tengo toda la jornada libre.`
-                : `Para el ${formatDateReadable(targetDate)} ya tengo ocupados estos horarios:\n${busySlots.join('\n')}`;
+                (srv) =>
+                    `• ${srv.name}: ${formatPriceRD(srv.price)} (${srv.durationMinutes} min)`
+            )
+            .join('\n');
 
         const message = [
-            '¡Hola! Aquí tienes nuestros servicios y precios actuales en Korte:',
+            '¡Hola! Aquí tienes nuestros servicios y precios en Korte:',
             servicesLines,
             '',
-            availabilityText,
-            '¿A qué hora te gustaría agendar tu turno?',
+            `Mira nuestros horarios libres y agenda tu cita directo aquí: ${bookingUrl}`,
         ].join('\n');
 
         try {
             await navigator.clipboard.writeText(message);
-            setFeedback('Lista de precios y disponibilidad copiada para pegar en WhatsApp.');
+            setFeedback('Mensaje con precios y enlace de reservas copiado para WhatsApp.');
         } catch {
             setFeedback('No se pudo copiar automáticamente; revisa permisos del portapapeles.');
         }
     }
 
+    const modalServices = activeServices.length > 0 ? activeServices : services;
+
     return (
         <div className="citas-page">
             <PageHeader
                 title="Citas"
-                description="Consulta los turnos confirmados de tu barbería, completa cortes y gestiona imprevistos."
+                description="Consulta los turnos confirmados de tu barbería, completa cortes y comparte tu enlace de reservas."
                 actions={
                     <div className="citas-header-actions">
                         <button
                             type="button"
                             className="citas-btn citas-btn--secondary"
+                            onClick={handleCopyBookingLink}
+                        >
+                            Copiar enlace para cliente
+                        </button>
+                        <button
+                            type="button"
+                            className="citas-btn citas-btn--secondary"
                             onClick={handleCopyWhatsAppInfo}
                         >
-                            Copiar precios y horas (WhatsApp)
+                            Copiar menú + enlace (WhatsApp)
                         </button>
                         <button
                             type="button"
@@ -318,7 +293,7 @@ export function Citas() {
                     </h2>
                     <p className="citas-empty__desc">
                         {appointments.length === 0
-                            ? 'Cuando tus clientes agenden desde el enlace o WhatsApp aparecerán aquí confirmadas automáticamente.'
+                            ? 'Comparte tu enlace de reservas en tu perfil de WhatsApp o registra un turno manual cuando alguien llegue al local.'
                             : 'Prueba cambiando el filtro de fecha, el estado o limpiando el buscador.'}
                     </p>
                     <button
@@ -343,8 +318,8 @@ export function Citas() {
             )}
 
             <p className="citas-note">
-                Nota técnica: Las citas se gestionan actualmente en memoria de sesión para validar
-                el flujo operacional antes de conectar Supabase y la integración con WhatsApp.
+                Las citas agendadas desde el enlace público de clientes (`/reservar`) o desde este
+                panel se sincronizan automáticamente con tu catálogo y horarios.
             </p>
 
             {isModalOpen && (
@@ -353,7 +328,7 @@ export function Citas() {
                     onClose={handleCloseModal}
                     onSave={handleSaveAppointment}
                     initialData={editingAppointment}
-                    services={CATALOG_SERVICES}
+                    services={modalServices}
                     existingAppointments={appointments}
                 />
             )}

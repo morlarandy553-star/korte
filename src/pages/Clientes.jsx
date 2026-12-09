@@ -2,34 +2,8 @@
 import { PageHeader } from '../components/ui/PageHeader';
 import { ClientCard } from '../components/clients/ClientCard';
 import { ClientFormModal } from '../components/clients/ClientFormModal';
+import { useKorte } from '../context/useKorte';
 import './Clientes.css';
-
-const INITIAL_CLIENTS = [
-    {
-        id: 'cli-1',
-        name: 'Carlos Méndez',
-        phone: '+18095551420',
-        visitsCount: 8,
-        lastVisit: '2026-12-04',
-        notes: 'Mid fade con navaja, barba perfilada natural, sin alcohol al final.',
-    },
-    {
-        id: 'cli-2',
-        name: 'Jordy Ramírez',
-        phone: '+18295558831',
-        visitsCount: 4,
-        lastVisit: '2026-11-29',
-        notes: 'Taper fade bajo, rebajar arriba solo con tijera.',
-    },
-    {
-        id: 'cli-3',
-        name: 'Luis Alberto Peña',
-        phone: '+18495553092',
-        visitsCount: 1,
-        lastVisit: '2026-12-06',
-        notes: '',
-    },
-];
 
 function normalizeText(value) {
     return String(value || '')
@@ -40,7 +14,8 @@ function normalizeText(value) {
 }
 
 export function Clientes() {
-    const [clients, setClients] = useState(INITIAL_CLIENTS);
+    const { clients, createClient, updateClient, deleteClient } = useKorte();
+
     const [searchQuery, setSearchQuery] = useState('');
     const [activeFilter, setActiveFilter] = useState('all');
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -85,29 +60,18 @@ export function Clientes() {
 
     function handleSaveClient(formData) {
         if (editingClient) {
-            setClients((prev) =>
-                prev.map((item) =>
-                    item.id === editingClient.id ? { ...item, ...formData } : item
-                )
-            );
+            updateClient(editingClient.id, formData);
         } else {
-            setClients((prev) => [
-                { id: crypto.randomUUID(), ...formData },
-                ...prev,
-            ]);
+            createClient(formData);
         }
         handleCloseModal();
-    }
-
-    function handleDeleteClient(clientId) {
-        setClients((prev) => prev.filter((item) => item.id !== clientId));
     }
 
     function getEmptyStateContent() {
         if (clients.length === 0) {
             return {
                 title: 'Todavía no tienes clientes registrados',
-                text: 'Registra tu primer cliente para guardar su teléfono, historial de visitas y preferencias de corte.',
+                text: 'Registra tu primer cliente o espera a que reserven desde WhatsApp para que se guarden automáticamente.',
             };
         }
         if (searchQuery.trim()) {
@@ -200,15 +164,15 @@ export function Clientes() {
                             key={client.id}
                             client={client}
                             onEdit={handleOpenEdit}
-                            onDelete={handleDeleteClient}
+                            onDelete={deleteClient}
                         />
                     ))}
                 </div>
             )}
 
             <p className="clientes-note">
-                Nota técnica: Los clientes se gestionan actualmente en memoria de sesión para
-                validar la interfaz antes de conectar la base de datos en Supabase.
+                Cada cliente que agenda una cita se registra aquí automáticamente y suma visitas al
+                completar cada corte.
             </p>
 
             <ClientFormModal

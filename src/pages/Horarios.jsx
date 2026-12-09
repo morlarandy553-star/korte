@@ -3,87 +3,8 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { WeeklyScheduleCard } from '../components/schedule/WeeklyScheduleCard';
 import { BookingRulesCard } from '../components/schedule/BookingRulesCard';
 import { BlockedDatesCard } from '../components/schedule/BlockedDatesCard';
+import { useKorte } from '../context/useKorte';
 import './Horarios.css';
-
-const INITIAL_SCHEDULE = [
-    {
-        key: 'monday',
-        label: 'Lunes',
-        isOpen: true,
-        openTime: '09:00',
-        closeTime: '20:00',
-        hasBreak: true,
-        breakStart: '12:30',
-        breakEnd: '13:30',
-    },
-    {
-        key: 'tuesday',
-        label: 'Martes',
-        isOpen: true,
-        openTime: '09:00',
-        closeTime: '20:00',
-        hasBreak: true,
-        breakStart: '12:30',
-        breakEnd: '13:30',
-    },
-    {
-        key: 'wednesday',
-        label: 'Miércoles',
-        isOpen: true,
-        openTime: '09:00',
-        closeTime: '20:00',
-        hasBreak: true,
-        breakStart: '12:30',
-        breakEnd: '13:30',
-    },
-    {
-        key: 'thursday',
-        label: 'Jueves',
-        isOpen: true,
-        openTime: '09:00',
-        closeTime: '20:00',
-        hasBreak: true,
-        breakStart: '12:30',
-        breakEnd: '13:30',
-    },
-    {
-        key: 'friday',
-        label: 'Viernes',
-        isOpen: true,
-        openTime: '09:00',
-        closeTime: '20:00',
-        hasBreak: true,
-        breakStart: '12:30',
-        breakEnd: '13:30',
-    },
-    {
-        key: 'saturday',
-        label: 'Sábado',
-        isOpen: true,
-        openTime: '09:00',
-        closeTime: '20:00',
-        hasBreak: false,
-        breakStart: '12:30',
-        breakEnd: '13:30',
-    },
-    {
-        key: 'sunday',
-        label: 'Domingo',
-        isOpen: false,
-        openTime: '10:00',
-        closeTime: '16:00',
-        hasBreak: false,
-        breakStart: '13:00',
-        breakEnd: '14:00',
-    },
-];
-
-const INITIAL_RULES = {
-    isEmergencyPaused: false,
-    emergencyNote: '',
-    bufferMinutes: 5,
-    minLeadMinutes: 30,
-};
 
 function hasDayError(day) {
     if (!day.isOpen) return false;
@@ -96,9 +17,18 @@ function hasDayError(day) {
 }
 
 export function Horarios() {
-    const [schedule, setSchedule] = useState(INITIAL_SCHEDULE);
-    const [rules, setRules] = useState(INITIAL_RULES);
-    const [blockedDates, setBlockedDates] = useState([]);
+    const {
+        schedule,
+        rules,
+        blockedDates,
+        updateScheduleDay,
+        copyScheduleDayToActive,
+        updateBookingRules,
+        toggleEmergencyPause,
+        addBlockedDate,
+        removeBlockedDate,
+    } = useKorte();
+
     const [feedback, setFeedback] = useState('');
 
     useEffect(() => {
@@ -117,61 +47,33 @@ export function Horarios() {
         [schedule]
     );
 
-    function handleUpdateDay(dayKey, patch) {
-        setSchedule((prev) =>
-            prev.map((day) => (day.key === dayKey ? { ...day, ...patch } : day))
-        );
-    }
-
     function handleCopyDayToActive(sourceDayKey) {
         const sourceDay = schedule.find((day) => day.key === sourceDayKey);
         if (!sourceDay || !sourceDay.isOpen) return;
 
-        setSchedule((prev) =>
-            prev.map((day) =>
-                day.key !== sourceDayKey && day.isOpen
-                    ? {
-                        ...day,
-                        openTime: sourceDay.openTime,
-                        closeTime: sourceDay.closeTime,
-                        hasBreak: sourceDay.hasBreak,
-                        breakStart: sourceDay.breakStart,
-                        breakEnd: sourceDay.breakEnd,
-                    }
-                    : day
-            )
-        );
+        copyScheduleDayToActive(sourceDayKey);
         setFeedback(
             `Horario de ${sourceDay.label.toLowerCase()} aplicado a todos los días activos.`
         );
     }
 
-    function handleUpdateRules(patch) {
-        setRules((prev) => ({ ...prev, ...patch }));
-    }
-
     function handleToggleEmergency() {
-        setRules((prev) => {
-            const nextPaused = !prev.isEmergencyPaused;
-            setFeedback(
-                nextPaused
-                    ? 'Agenda pausada: no se recibirán nuevas reservas.'
-                    : 'Agenda reanudada: ya puedes recibir citas.'
-            );
-            return { ...prev, isEmergencyPaused: nextPaused };
-        });
+        const nextPaused = !rules.isEmergencyPaused;
+        toggleEmergencyPause();
+        setFeedback(
+            nextPaused
+                ? 'Agenda pausada: no se recibirán nuevas reservas.'
+                : 'Agenda reanudada: ya puedes recibir citas.'
+        );
     }
 
     function handleAddBlock(newBlock) {
-        setBlockedDates((prev) => [
-            { id: crypto.randomUUID(), ...newBlock },
-            ...prev,
-        ]);
+        addBlockedDate(newBlock);
         setFeedback('Bloqueo agregado a tu disponibilidad.');
     }
 
     function handleRemoveBlock(blockId) {
-        setBlockedDates((prev) => prev.filter((item) => item.id !== blockId));
+        removeBlockedDate(blockId);
         setFeedback('Bloqueo eliminado.');
     }
 
@@ -218,14 +120,14 @@ export function Horarios() {
             <div className="horarios-grid">
                 <WeeklyScheduleCard
                     schedule={schedule}
-                    onUpdateDay={handleUpdateDay}
+                    onUpdateDay={updateScheduleDay}
                     onCopyDayToActive={handleCopyDayToActive}
                 />
 
                 <div className="horarios-sidebar">
                     <BookingRulesCard
                         rules={rules}
-                        onUpdateRules={handleUpdateRules}
+                        onUpdateRules={updateBookingRules}
                         onToggleEmergency={handleToggleEmergency}
                     />
 
@@ -238,8 +140,8 @@ export function Horarios() {
             </div>
 
             <p className="horarios-note">
-                Nota técnica: La disponibilidad se gestiona actualmente en memoria de sesión para
-                validar la interfaz antes de conectar la base de datos en Supabase.
+                Cualquier ajuste en tu jornada, descansos, bloqueos o pausa de emergencia actualiza al
+                instante las horas disponibles para tus clientes.
             </p>
         </div>
     );
