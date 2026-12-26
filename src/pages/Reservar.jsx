@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { BookingPaymentOptions, BookingPaymentReceipt } from '../components/booking/BookingPayment';
 import { BookingManagementLink } from '../components/booking/BookingManagementLink';
@@ -6,6 +6,11 @@ import { BookingCalendarDownload } from '../components/booking/BookingCalendarDo
 import { useAppointmentService } from '../hooks/useAppointmentService';
 import { useBusinessClock } from '../hooks/useBusinessClock';
 import { useKorte } from '../context/useKorte';
+import {
+    createPublicAppointment as createRemotePublicAppointment,
+    fetchPublicBusinessProfile,
+} from '../lib/supabase/bookingApi';
+import { isSupabaseConfigured } from '../lib/supabase/client';
 import { resolvePublicBusinessProfile } from '../lib/supabase/publicBusinessContract';
 import {
     getAppointmentServiceTerms,
@@ -13,8 +18,20 @@ import {
     SERVICE_TERMS_CHANGED_MESSAGE,
     SERVICE_UNAVAILABLE_MESSAGE,
 } from '../utils/appointmentService';
-import { minutesToTime, timeToMinutes } from '../utils/availability';
-import { addCivilDays, BUSINESS_TIME_LABEL, formatCivilDate, getTodayISO } from '../utils/businessTime';
+import {
+    BOOKING_SLOT_STEP_MINUTES,
+    getAvailableGroupSlots,
+    getAvailableSlots,
+    minutesToTime,
+    timeToMinutes,
+} from '../utils/availability';
+import {
+    addCivilDays,
+    BUSINESS_TIME_LABEL,
+    formatCivilDate,
+    getBusinessStartInstant,
+    getTodayISO,
+} from '../utils/businessTime';
 import { DEFAULT_BOOKING_MANAGEMENT_POLICY, describeManagementLead } from '../utils/bookingManagement';
 import { validateClientDetails } from '../utils/clientIdentity';
 import {
@@ -91,6 +108,18 @@ function resolveMemberTerms(accepted, publicServices) {
     };
 }
 
+function getFallbackRemoteSlots(dateISO, durationMinutes, now) {
+    const slots = [];
+    const safeDuration = Number(durationMinutes) > 0 ? Number(durationMinutes) : 30;
+    for (let start = 9 * 60; start + safeDuration <= 20 * 60; start += BOOKING_SLOT_STEP_MINUTES) {
+        const instant = getBusinessStartInstant(dateISO, start);
+        if (instant && instant.getTime() > now.getTime()) {
+            slots.push(minutesToTime(start));
+        }
+    }
+    return slots;
+}
+
 export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } = {}) {
     const routeParams = useParams();
     const {
@@ -108,17 +137,56 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         submitDemoPaymentProof,
         integrity,
     } = useKorte();
-    const paymentSettings = getNewBookingPaymentSettings(configuredPaymentSettings);
-    const { cancelLeadMinutes, rescheduleLeadMinutes } = { ...DEFAULT_BOOKING_MANAGEMENT_POLICY, ...rules };
-    const managementPolicy = { cancelLeadMinutes, rescheduleLeadMinutes };
 
     const effectiveSlug = slugProp !== undefined ? slugProp : routeParams.slug;
+    const useRemoteSupabase = isSupabaseConfigured && Boolean(effectiveSlug);
+
+    const [remoteState, setRemoteState] = useState(() => ({
+        fetchedSlug: null,
+        status: 'idle',
+        code: null,
+        message: '',
+        profile: null,
+        staff: [],
+        services: [],
+        schedule: [],
+        rules: null,
+    }));
+    const [selectedStaffId, setSelectedStaffId] = useState('');
+
+    useEffect(() => {
+        if (!useRemoteSupabase) {
+            return undefined;
+        }
+        let cancelled = false;
+
+        fetchPublicBusinessProfile(effectiveSlug).then((result) => {
+            if (cancelled) return;
+            setRemoteState({
+                ...result,
+                fetchedSlug: effectiveSlug,
+            });
+        });
+
+        return () => {
+            cancelled = true;
+        };
+    }, [useRemoteSupabase, effectiveSlug]);
+
+    const remotePending = useRemoteSupabase && remoteState.fetchedSlug !== effectiveSlug;
+    const paymentSettings = useRemoteSupabase
+        ? DEFAULT_PAYMENT_SETTINGS
+        : getNewBookingPaymentSettings(configuredPaymentSettings);
+    const effectiveRules = useRemoteSupabase && remoteState.rules ? remoteState.rules : rules;
+    const { cancelLeadMinutes, rescheduleLeadMinutes } = { ...DEFAULT_BOOKING_MANAGEMENT_POLICY, ...effectiveRules };
+    const managementPolicy = { cancelLeadMinutes, rescheduleLeadMinutes };
+
     const effectiveServices = Array.isArray(services)
         ? services
         : Array.isArray(activeServices)
             ? activeServices.map((srv) => (srv && typeof srv === 'object' ? { ...srv, isActive: srv.isActive ?? true } : srv))
             : [];
-    const resolution = resolvePublicBusinessProfile({
+    const localResolution = resolvePublicBusinessProfile({
         slug: effectiveSlug,
         shop,
         services: effectiveServices,
@@ -127,8 +195,15 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         // Las pruebas heredadas verifican que integrity inválido bloquee los horarios dentro del flujo.
         integrity: null,
     });
+    const resolution = useRemoteSupabase ? remoteState : localResolution;
     const publicProfile = resolution.profile;
     const publicServices = publicProfile ? publicProfile.services : [];
+    const publicStaff = useRemoteSupabase ? (remoteState.staff || []) : [];
+    const effectiveStaffId = publicStaff.length > 0
+        ? (publicStaff.some((member) => member.id === selectedStaffId) ? selectedStaffId : publicStaff[0].id)
+        : null;
+    const effectiveIsLoading = isLoading || remotePending;
+    const effectiveLoadError = loadError || (useRemoteSupabase && !remotePending && remoteState.status === 'error' ? remoteState.message : '');
 
     const [now, refreshClock] = useBusinessClock();
     const today = getTodayISO(now);
@@ -163,7 +238,7 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         setBrokenImages((prev) => ({ ...prev, [url]: true }));
     }
 
-    if (isLoading) {
+    if (effectiveIsLoading) {
         return (
             <div className="reservar-shell">
                 <main className="reservar-container">
@@ -178,7 +253,7 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         );
     }
 
-    if (loadError) {
+    if (effectiveLoadError) {
         return (
             <div className="reservar-shell">
                 <main className="reservar-container">
@@ -257,7 +332,39 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
     let rawAvailability = null;
     let groupSlotOptions = [];
 
-    if (allMembersHaveService && !isGroup) {
+    if (useRemoteSupabase && allMembersHaveService) {
+        const hasRemoteSchedule = Array.isArray(remoteState.schedule) && remoteState.schedule.length === 7;
+        if (!isGroup) {
+            rawAvailability = hasRemoteSchedule
+                ? getAvailableSlots({
+                    dateISO: selectedDate,
+                    durationMinutes: currentTerms.durationMinutes,
+                    schedule: remoteState.schedule,
+                    rules: effectiveRules,
+                    blockedDates: [],
+                    appointments: [],
+                    now,
+                })
+                : { slots: getFallbackRemoteSlots(selectedDate, currentTerms.durationMinutes, now), reason: '' };
+        } else {
+            const groupResult = hasRemoteSchedule
+                ? getAvailableGroupSlots({
+                    dateISO: selectedDate,
+                    durations: memberDurations,
+                    schedule: remoteState.schedule,
+                    rules: effectiveRules,
+                    blockedDates: [],
+                    appointments: [],
+                    now,
+                })
+                : { slots: [], reason: '' };
+            groupSlotOptions = Array.isArray(groupResult.slots) ? groupResult.slots : [];
+            rawAvailability = {
+                slots: groupSlotOptions.map((item) => item.startTime),
+                reason: groupResult.reason || '',
+            };
+        }
+    } else if (allMembersHaveService && !isGroup) {
         const singleResult = getSlotsForDate(selectedDate, currentTerms.durationMinutes, null, now);
         rawAvailability = singleResult.code || integrity.status !== 'healthy'
             ? { slots: [], code: singleResult.code || 'UNAVAILABLE', reason: '' }
@@ -284,7 +391,7 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
             : publicServices.length === 0
                 ? 'No hay servicios disponibles en este momento.'
                 : toPublicAvailabilityMessage(
-                    integrity.status !== 'healthy' ? { code: 'UNAVAILABLE' } : rawAvailability,
+                    !useRemoteSupabase && integrity.status !== 'healthy' ? { code: 'UNAVAILABLE' } : rawAvailability,
                     { isPaused, emptyCatalog: publicServices.length === 0 }
                 ),
     };
@@ -372,6 +479,9 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         setSelectedSlot(null);
         setErrors((prev) => ({ ...prev, service: '', slot: '', submit: '' }));
         if (nextSize >= 2) {
+            if (selection.selectedIds?.length > 1) {
+                selection.selectService(selection.selectedIds[0]);
+            }
             setExtraMembers((prev) => Array.from({ length: nextSize - 1 }, (_, idx) => (
                 prev[idx] ?? createMemberDraft(idx + 1, publicServices[0])
             )));
@@ -381,6 +491,12 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
     function handleSelectService(serviceId) {
         if (serviceId !== currentTerms?.serviceId) setSelectedSlot(null);
         selection.selectService(serviceId);
+        setErrors((previous) => ({ ...previous, service: '', slot: '', submit: '' }));
+    }
+
+    function handleToggleIndividualService(serviceId) {
+        setSelectedSlot(null);
+        selection.toggleService(serviceId);
         setErrors((previous) => ({ ...previous, service: '', slot: '', submit: '' }));
     }
 
@@ -410,7 +526,11 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
 
     function handleAcceptUpdatedTerms() {
         if (selection.needsReview && currentTerms) {
-            selection.selectService(currentTerms.serviceId);
+            if (typeof selection.acceptCurrentTerms === 'function') {
+                selection.acceptCurrentTerms();
+            } else {
+                selection.selectService(currentTerms.serviceId);
+            }
         }
         if (isGroup) {
             setExtraMembers((prev) => Array.from({ length: partySize - 1 }, (_, idx) => {
@@ -456,7 +576,7 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         return result;
     }
 
-    function handleSubmit(event) {
+    async function handleSubmit(event) {
         event.preventDefault();
         if (!canConfirm || submittingRef.current) return;
 
@@ -464,6 +584,69 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         setIsSubmitting(true);
 
         try {
+            if (useRemoteSupabase) {
+                const startMin = timeToMinutes(effectiveSelectedTime);
+                const startInstant = getBusinessStartInstant(selectedDate, startMin);
+                if (!startInstant) {
+                    setErrors({ slot: 'La hora seleccionada no es válida. Elige otra hora.' });
+                    return;
+                }
+
+                const serviceIds = !isGroup
+                    ? (selection.accepted?.serviceIds ?? (selection.accepted?.serviceId ? [selection.accepted.serviceId] : []))
+                    : memberStates
+                        .flatMap((member) => member.accepted?.serviceIds ?? (member.accepted?.serviceId ? [member.accepted.serviceId] : []))
+                        .filter(Boolean);
+                const remoteResult = await createRemotePublicAppointment({
+                    slug: publicProfile.slug || effectiveSlug,
+                    staffId: effectiveStaffId,
+                    serviceIds,
+                    startsAtISO: startInstant.toISOString(),
+                    clientName: primaryCheck.client.name,
+                    clientPhone: primaryCheck.client.phone,
+                    notes: notes.trim(),
+                    idempotencyKey: submissionId,
+                });
+
+                if (!remoteResult.ok) {
+                    if (remoteResult.code === 'SERVICE_UNAVAILABLE') {
+                        setSelectedSlot(null);
+                        setErrors({ service: remoteResult.error || SERVICE_UNAVAILABLE_MESSAGE });
+                    } else if (remoteResult.code === 'DUPLICATE_SUBMISSION') {
+                        setErrors({ submit: remoteResult.error });
+                    } else if (remoteResult.code === 'SLOT_UNAVAILABLE') {
+                        refreshClock();
+                        setSelectedSlot(null);
+                        setErrors({ slot: remoteResult.error });
+                    } else {
+                        refreshClock();
+                        setErrors({ submit: remoteResult.error });
+                    }
+                    return;
+                }
+
+                setErrors({});
+                setReceiptPayment(null);
+                setManagementToken(remoteResult.managementToken ?? null);
+                setConfirmedBooking({
+                    id: remoteResult.appointmentId || submissionId,
+                    serviceName: isGroup
+                        ? memberStates.map((member) => member.accepted?.serviceName).filter(Boolean).join(' + ')
+                        : selection.accepted.serviceName,
+                    date: selectedDate,
+                    startTime: effectiveSelectedTime,
+                    durationMinutes: memberDurations.reduce((sum, minutes) => sum + minutes, 0),
+                    price: remoteResult.totalPriceCents !== null
+                        ? remoteResult.totalPriceCents / 100
+                        : totalGroupPrice,
+                    clientName: primaryCheck.client.name,
+                    clientPhone: primaryCheck.client.phone,
+                    contactName: primaryCheck.client.contactName,
+                    status: remoteResult.status || 'confirmed',
+                });
+                return;
+            }
+
             const checkout = { submissionId, bookingSlug: effectiveSlug, paymentTerms: paymentQuote.terms, managementPolicy };
             if (!isGroup) {
                 const created = createPublicAppointment({
@@ -647,9 +830,11 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
                         <BookingPaymentReceipt bookingId={confirmedGroup.bookingGroupId} payment={livePayment} onSubmitProof={handleProofSubmission} />
                     </section>
 
-                    <p className="reservar-demo-note" role="note">
-                        Confirmación de demostración: esta reserva se guarda localmente en este navegador (localStorage), sin sincronización ni validación bancaria del servidor.
-                    </p>
+                    {!useRemoteSupabase && (
+                        <p className="reservar-demo-note" role="note">
+                            Confirmación de demostración: esta reserva se guarda localmente en este navegador (localStorage), sin sincronización ni validación bancaria del servidor.
+                        </p>
+                    )}
 
                     <BookingManagementLink token={managementToken} />
                     <BookingCalendarDownload token={managementToken} />
@@ -734,9 +919,11 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
                         <BookingPaymentReceipt bookingId={confirmedBooking.id} payment={livePayment} onSubmitProof={handleProofSubmission} />
                     </section>
 
-                    <p className="reservar-demo-note" role="note">
-                        Confirmación de demostración: esta reserva se guarda localmente en este navegador (localStorage), sin sincronización ni validación bancaria del servidor.
-                    </p>
+                    {!useRemoteSupabase && (
+                        <p className="reservar-demo-note" role="note">
+                            Confirmación de demostración: esta reserva se guarda localmente en este navegador (localStorage), sin sincronización ni validación bancaria del servidor.
+                        </p>
+                    )}
 
                     <BookingManagementLink token={managementToken} />
                     <BookingCalendarDownload token={managementToken} />
@@ -894,44 +1081,83 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
                             </div>
                         </div>
 
+                        {useRemoteSupabase && publicStaff.length > 0 && (
+                            <div className="reservar-field">
+                                <label htmlFor="pub-staff-select" className="reservar-field__label">
+                                    Barbero / estilista *
+                                </label>
+                                <select
+                                    id="pub-staff-select"
+                                    className="reservar-field__input"
+                                    value={effectiveStaffId || ''}
+                                    onChange={(event) => {
+                                        setSelectedStaffId(event.target.value);
+                                        setSelectedSlot(null);
+                                        setErrors((prev) => ({ ...prev, slot: '', submit: '' }));
+                                    }}
+                                >
+                                    {publicStaff.map((member) => (
+                                        <option key={member.id} value={member.id}>
+                                            {member.displayName}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+
                         {publicServices.length === 0 && <p role="status">No hay servicios disponibles en este momento.</p>}
 
                         {!isGroup ? (
-                            <div className="reservar-services" role="radiogroup" aria-label="Servicios disponibles">
-                                {publicServices.map((srv) => {
-                                    const isSelected = currentTerms?.serviceId === srv.id;
-                                    return (
-                                        <button
-                                            key={srv.id}
-                                            type="button"
-                                            role="radio"
-                                            aria-checked={isSelected}
-                                            className={`reservar-service-option ${isSelected ? 'reservar-service-option--selected' : ''}`}
-                                            onClick={() => handleSelectService(srv.id)}
-                                        >
-                                            <div className="reservar-service-option__info">
-                                                <span className="reservar-service-option__name">
-                                                    {srv.name}
-                                                </span>
-                                                {srv.description && (
-                                                    <span className="reservar-service-option__desc">
-                                                        {srv.description}
+                            <>
+                                <p className="reservar-card__note">
+                                    Puedes seleccionar uno o varios servicios para combinarlos en tu cita.
+                                </p>
+                                <div className="reservar-services" role="group" aria-label="Servicios disponibles">
+                                    {publicServices.map((srv) => {
+                                        const isSelected = Array.isArray(selection.selectedIds)
+                                            ? selection.selectedIds.includes(srv.id)
+                                            : currentTerms?.serviceId === srv.id;
+                                        return (
+                                            <button
+                                                key={srv.id}
+                                                type="button"
+                                                role="checkbox"
+                                                aria-checked={isSelected}
+                                                className={`reservar-service-option ${isSelected ? 'reservar-service-option--selected' : ''}`}
+                                                onClick={() => handleToggleIndividualService(srv.id)}
+                                            >
+                                                <div className="reservar-service-option__info">
+                                                    <span className="reservar-service-option__name">
+                                                        {srv.name}
                                                     </span>
-                                                )}
-                                            </div>
+                                                    {srv.description && (
+                                                        <span className="reservar-service-option__desc">
+                                                            {srv.description}
+                                                        </span>
+                                                    )}
+                                                </div>
 
-                                            <div className="reservar-service-option__meta">
-                                                <strong className="reservar-service-option__price">
-                                                    {formatPriceRD(srv.price)}
-                                                </strong>
-                                                <span className="reservar-service-option__duration">
-                                                    {srv.durationMinutes} min
-                                                </span>
-                                            </div>
-                                        </button>
-                                    );
-                                })}
-                            </div>
+                                                <div className="reservar-service-option__meta">
+                                                    <strong className="reservar-service-option__price">
+                                                        {formatPriceRD(srv.price)}
+                                                    </strong>
+                                                    <span className="reservar-service-option__duration">
+                                                        {srv.durationMinutes} min
+                                                    </span>
+                                                </div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                {currentTerms && (
+                                    <p className="reservar-card__note" data-testid="reservar-multi-summary">
+                                        Total seleccionado ({selection.selectedIds?.length ?? 1}):{' '}
+                                        <strong>{currentTerms.serviceName}</strong> · Duración total:{' '}
+                                        <strong>{currentTerms.durationMinutes} min</strong> · Total:{' '}
+                                        <strong>{formatPriceRD(currentTerms.price)}</strong>
+                                    </p>
+                                )}
+                            </>
                         ) : (
                             <div className="reservar-member-services">
                                 {memberStates.map((member) => (
@@ -1254,9 +1480,11 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
                                         : 'Confirmar cita'}
                     </button>
 
-                    <p className="reservar-demo-note" role="note">
-                        Modo demostración local: las reservas se guardan únicamente en este navegador (localStorage) hasta conectar la persistencia compartida.
-                    </p>
+                    {!useRemoteSupabase && (
+                        <p className="reservar-demo-note" role="note">
+                            Modo demostración local: las reservas se guardan únicamente en este navegador (localStorage) hasta conectar la persistencia compartida.
+                        </p>
+                    )}
                 </form>
             </main>
         </div>

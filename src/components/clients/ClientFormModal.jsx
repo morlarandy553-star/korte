@@ -14,6 +14,8 @@ export function ClientFormModal({ isOpen, initialClient, clients, onSelectClient
     const [lastVisit, setLastVisit] = useState(initialClient?.lastVisit || '');
     const [notes, setNotes] = useState(initialClient?.notes || '');
     const [errors, setErrors] = useState({});
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const submittingRef = useRef(false);
 
     const modalRef = useRef(null);
     const nameInputRef = useRef(null);
@@ -75,6 +77,7 @@ export function ClientFormModal({ isOpen, initialClient, clients, onSelectClient
 
     function handleSubmit(event) {
         event.preventDefault();
+        if (submittingRef.current) return;
         const { client, errors: identityErrors } = validateClientDetails({ name, phone, contactName });
         const { history, errors: historyErrors } = validateClientHistory(
             { visitsCount, lastVisit, notes },
@@ -85,11 +88,18 @@ export function ClientFormModal({ isOpen, initialClient, clients, onSelectClient
         setErrors(nextErrors);
         if (Object.keys(nextErrors).length > 0) return;
 
-        const result = onSave({
-            ...client,
-            ...history,
-        });
-        if (result?.ok === false) setErrors(result.errors || { submit: result.error || 'No se pudo guardar la ficha.' });
+        submittingRef.current = true;
+        setIsSubmitting(true);
+        try {
+            const result = onSave({
+                ...client,
+                ...history,
+            });
+            if (result?.ok === false) setErrors(result.errors || { submit: result.error || 'No se pudo guardar la ficha.' });
+        } finally {
+            submittingRef.current = false;
+            setIsSubmitting(false);
+        }
     }
 
     const isEditing = Boolean(initialClient);
@@ -267,6 +277,8 @@ export function ClientFormModal({ isOpen, initialClient, clients, onSelectClient
                         </button>
                         <button
                             type="submit"
+                            disabled={isSubmitting}
+                            aria-busy={isSubmitting}
                             className="client-modal__btn client-modal__btn--primary"
                         >
                             {isEditing ? 'Guardar cambios' : 'Registrar cliente'}

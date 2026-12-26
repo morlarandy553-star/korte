@@ -20,6 +20,7 @@ pnpm-debug.log*
 
 # Local files
 *.local
+.backup*/
 
 # Editor and OS files
 .vscode/*

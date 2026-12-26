@@ -16,7 +16,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const STORAGE_KEY = 'korte_app_state_v1';
 const MONDAY = '2027-01-04';
 const { AFTER_GROUP, BETWEEN_MEMBERS } = FAMILY_BUFFER_MODES;
-const BASE_RULES = { isEmergencyPaused: false, emergencyNote: '', bufferMinutes: 5, minLeadMinutes: 0, slotStepMinutes: 30 };
+const BASE_RULES = { isEmergencyPaused: false, emergencyNote: '', bufferMinutes: 0, minLeadMinutes: 0, slotStepMinutes: 30 };
 const WEEK = [
     { key: 'monday', label: 'Lunes', isOpen: true, openTime: '09:00', closeTime: '17:00', breaks: [{ id: 'b1', startTime: '12:30', endTime: '13:30', label: 'Almuerzo privado' }] },
     { key: 'tuesday', label: 'Martes', isOpen: true, openTime: '09:00', closeTime: '17:00', breaks: [] },
@@ -333,7 +333,7 @@ describe('Reservas familiares A6.2: atomicidad, validación y panel administrati
         expect(latest.appointments).toHaveLength(3);
     });
 
-    it('ignora la configuración anterior de margen e intervalo incluso al recargar', () => {
+    it('aplica el margen de limpieza configurado e ignora ajustes obsoletos de intervalo al recargar', () => {
         seed({ rules: { ...BASE_RULES, bufferMinutes: 10, slotStepMinutes: 15, familyBufferMode: BETWEEN_MEMBERS } });
         mount(null);
         act(() => {
@@ -346,12 +346,12 @@ describe('Reservas familiares A6.2: atomicidad, validación y panel administrati
         const members = [['Ana', SERVICES[1]], ['Luis', SERVICES[0]]];
         expect(bookGroup(members, '09:20')).toMatchObject({ ok: false, code: 'SLOT_UNAVAILABLE' });
         expect(bookGroup(members).appointments).toMatchObject([
-            { startTime: '10:00', bufferMinutes: 0 },
-            { startTime: '10:20', bufferMinutes: 0 },
+            { startTime: '10:00', bufferMinutes: 15 },
+            { startTime: '10:20', bufferMinutes: 15 },
         ]);
     });
 
-    it('conserva los horarios y la política de un grupo previo al guardar otro sin margen', () => {
+    it('conserva los horarios y la política de un grupo previo al guardar otro con el margen vigente', () => {
         const before = historicalGroup([['Ana', SERVICES[1], '10:00'], ['Luis', SERVICES[0], '10:25']], 5, BETWEEN_MEMBERS);
         seed({ appointments: before, rules: { ...BASE_RULES, bufferMinutes: 10, slotStepMinutes: 15 } });
         mount(null);
@@ -360,7 +360,7 @@ describe('Reservas familiares A6.2: atomicidad, validación y panel administrati
         act(() => root.render(null));
         mount(null);
         expect(latest.appointments).toEqual([...after, ...before]);
-        expect(after.every((a) => a.bufferMinutes === 0 && a.bookingGroupBufferMode === AFTER_GROUP)).toBe(true);
+        expect(after.every((a) => a.bufferMinutes === 10 && a.bookingGroupBufferMode === AFTER_GROUP)).toBe(true);
 
         expect(latest.getSlotsForDate(MONDAY, 30, before[1].id).slots).toContain('10:25');
         expect(latest.getSlotsForDate(MONDAY, 30).slots).not.toContain('10:25');
@@ -440,10 +440,13 @@ describe('Reservas familiares A6.2: atomicidad, validación y panel administrati
         expect(latest.getSlotsForDate(MONDAY, 30, second.id).slots).not.toContain('10:20');
         const before = localStorage.getItem(STORAGE_KEY);
         act(() => {
-            expect(latest.updateAppointment(second.id, { notes: 'Editar' }))
+            expect(latest.updateAppointment(second.id, { startTime: '10:25' }))
                 .toMatchObject({ ok: false, code: 'SLOT_UNAVAILABLE' });
         });
         expect(localStorage.getItem(STORAGE_KEY)).toBe(before);
+        act(() => {
+            expect(latest.updateAppointment(second.id, { notes: 'Editar' })).toMatchObject({ ok: true });
+        });
     });
 
     it.each([AFTER_GROUP, BETWEEN_MEMBERS])('conserva la reserva individual con la modalidad %s', (familyBufferMode) => {

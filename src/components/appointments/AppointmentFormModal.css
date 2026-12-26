@@ -1,4 +1,4 @@
-﻿.appointment-modal-backdrop {
+.appointment-modal-backdrop {
     position: fixed;
     inset: 0;
     z-index: 60;
@@ -68,6 +68,67 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
+}
+
+.appointment-walkin-toggle {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-bg);
+    cursor: pointer;
+}
+
+.appointment-walkin-toggle:hover {
+    border-color: var(--color-accent);
+}
+
+.appointment-walkin-toggle input {
+    margin-top: 0.2rem;
+    flex-shrink: 0;
+}
+
+.appointment-walkin-toggle__copy {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+}
+
+.appointment-walkin-toggle__copy strong {
+    font-size: var(--text-body);
+    font-weight: var(--font-semibold);
+}
+
+.appointment-walkin-toggle__copy small {
+    font-size: var(--text-secondary);
+    color: var(--color-text-secondary);
+}
+
+.appointment-extra-services {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding: var(--space-3);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-bg);
+}
+
+.appointment-extra-services__title {
+    font-size: var(--text-secondary);
+    font-weight: var(--font-medium);
+    color: var(--color-text-secondary);
+}
+
+.appointment-extra-services__item {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-body);
+    cursor: pointer;
 }
 
 .appointment-modal__row {

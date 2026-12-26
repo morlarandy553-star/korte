@@ -468,7 +468,7 @@ describe('Calendario con el motor de reservas', () => {
         setField('#appt-start-time', '19:00');
         clickButton('Agendar cita');
         expect(context.appointments[0]).toMatchObject({
-            serviceId: '20', durationMinutes: 45, startTime: '19:00', bufferMinutes: 0, clientName: 'Ana',
+            serviceId: '20', durationMinutes: 45, startTime: '19:00', bufferMinutes: 10, clientName: 'Ana',
         });
         expect(JSON.parse(localStorage.getItem(storageKey)).appointments[0]).toEqual(context.appointments[0]);
         expect(host.querySelector('[role="dialog"]')).toBeNull();

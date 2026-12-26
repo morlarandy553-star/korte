@@ -124,7 +124,7 @@ it('usa horarios reales y guarda una sola vez con ficha compartida, incluso al r
     expect(find('.inicio-availability summary').textContent).toContain('12:00 p. m.');
 });
 
-it('permite elegir fecha, exige aceptar cambios de tarifa y revalida la anticipación al guardar', () => {
+it('permite elegir fecha, exige aceptar cambios de tarifa y revalida que la hora no haya pasado al guardar', () => {
     act(() => create().click());
     change('#appt-client-name', 'Cliente nuevo');
     change('#appt-client-phone', '8095550199');
@@ -135,7 +135,7 @@ it('permite elegir fecha, exige aceptar cambios de tarifa y revalida la anticipa
     const accept = [...host.querySelectorAll('button')].find((button) => button.textContent === 'Aceptar condiciones actualizadas');
     act(() => accept.click());
     expect(submit().disabled).toBe(false);
-    vi.setSystemTime(new Date('2027-01-05T09:25:00-04:00'));
+    vi.setSystemTime(new Date('2027-01-05T09:31:00-04:00'));
     act(() => submit().click());
     expect(find('#appt-start-time-error')).toBeTruthy();
     expect(find('#appt-client-name').value).toBe('Cliente nuevo');

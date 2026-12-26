@@ -130,6 +130,7 @@ describe('AppointmentFormModal', () => {
             startTime: '15:30',
             status: 'confirmed',
             notes: '',
+            idempotencyKey: expect.any(String),
         });
     });
 
@@ -182,6 +183,7 @@ describe('AppointmentFormModal', () => {
             startTime: '11:15',
             status: 'confirmed',
             notes: 'Con navaja',
+            idempotencyKey: expect.any(String),
         });
     });
 
@@ -330,5 +332,127 @@ describe('AppointmentFormModal', () => {
 
         expect(container.querySelector('form')).toBeNull();
         expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it('modo walk-in: permite agendar cliente presencial sin teléfono y en minuto fuera de cuadrícula', () => {
+        const onSave = vi.fn();
+        const today = getTodayISO();
+        const getSlotsForDate = vi.fn((_date, _dur, _ignore, _now, channel) => ({
+            slots: channel === 'walk_in' ? ['10:07', '10:08', '10:30'] : ['10:30'],
+            reason: '',
+        }));
+
+        renderModal({
+            mode: 'create',
+            onSave,
+            getSlotsForDate,
+            initialData: { date: today, startTime: '' },
+        });
+
+        const walkInCheckbox = container.querySelector('#appt-walk-in');
+        expect(walkInCheckbox).not.toBeNull();
+
+        act(() => {
+            walkInCheckbox.click();
+        });
+
+        const startInput = container.querySelector('#appt-start-time');
+        expect(startInput.tagName).toBe('INPUT');
+        expect(startInput.type).toBe('time');
+        expect(startInput.value).toBe('10:07');
+
+        act(() => {
+            setNativeInputValue(container.querySelector('#appt-client-name'), 'Cliente Walk-in');
+        });
+
+        submitForm();
+
+        expect(onSave).toHaveBeenCalledTimes(1);
+        expect(onSave).toHaveBeenCalledWith(
+            expect.objectContaining({
+                clientName: 'Cliente Walk-in',
+                clientPhone: '',
+                channel: 'walk_in',
+                date: today,
+                startTime: '10:07',
+                status: 'confirmed',
+            })
+        );
+    });
+
+    it('Fase 3: combina múltiples servicios acumulando precio y duración, e impide doble envío renovando idempotencyKey solo en ok: true', async () => {
+        let resolvePending;
+        const onSave = vi
+            .fn()
+            .mockImplementationOnce(
+                () =>
+                    new Promise((resolve) => {
+                        resolvePending = resolve;
+                    }),
+            )
+            .mockReturnValueOnce({ ok: true })
+            .mockReturnValueOnce({ ok: true });
+        const presetDate = getFutureDateISO(4);
+
+        renderModal({
+            mode: 'create',
+            onSave,
+            initialData: {
+                date: presetDate,
+                startTime: '10:00',
+            },
+        });
+
+        const extraCheckbox = container.querySelector('input[data-extra-service-id="srv-barba"]');
+        expect(extraCheckbox).not.toBeNull();
+        act(() => {
+            extraCheckbox.click();
+        });
+
+        const summary = container.querySelector('[data-testid="appt-accumulated-summary"]');
+        expect(summary.textContent).toContain('Corte adultos + Arreglo de barba');
+        expect(summary.textContent).toContain('50 min');
+        expect(summary.textContent).toContain('800');
+
+        act(() => {
+            setNativeInputValue(container.querySelector('#appt-client-name'), 'Miguel Multi');
+            setNativeInputValue(container.querySelector('#appt-client-phone'), '8095550144');
+            setNativeInputValue(container.querySelector('#appt-start-time'), '10:00');
+        });
+
+        const form = container.querySelector('form');
+        const submitBtn = form.querySelector('button[type="submit"]');
+
+        // Doble envío mientras la promesa está en curso
+        act(() => {
+            form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+            form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+        });
+
+        expect(onSave).toHaveBeenCalledTimes(1);
+        expect(submitBtn.disabled).toBe(true);
+        const firstCall = onSave.mock.calls[0][0];
+        expect(firstCall).toMatchObject({
+            serviceIds: ['srv-adultos', 'srv-barba'],
+            serviceName: 'Corte adultos + Arreglo de barba',
+            price: 800,
+            durationMinutes: 50,
+        });
+        const firstKey = firstCall.idempotencyKey;
+
+        // Fallo: NO renueva idempotencyKey
+        await act(async () => {
+            resolvePending({ ok: false, error: 'Fallo temporal' });
+        });
+        expect(submitBtn.disabled).toBe(false);
+
+        submitForm();
+        expect(onSave).toHaveBeenCalledTimes(2);
+        expect(onSave.mock.calls[1][0].idempotencyKey).toBe(firstKey);
+
+        // Éxito previo (ok: true): el siguiente envío usa una nueva idempotencyKey
+        submitForm();
+        expect(onSave).toHaveBeenCalledTimes(3);
+        expect(onSave.mock.calls[2][0].idempotencyKey).not.toBe(firstKey);
     });
 });

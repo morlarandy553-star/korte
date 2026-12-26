@@ -1,4 +1,4 @@
-﻿import { useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { ROUTES } from '../constants/routes';
 import { PageHeader } from '../components/ui/PageHeader';
 import { EmptyState } from '../components/ui/EmptyState';
@@ -51,9 +51,10 @@ export function Estadisticas() {
         const completed = scopedAppointments.filter((item) => item.status === 'completed');
         const confirmed = scopedAppointments.filter((item) => item.status === 'confirmed');
         const cancelled = scopedAppointments.filter((item) => item.status === 'cancelled');
+        const noShows = scopedAppointments.filter((item) => item.status === 'no_show');
         const heldCount = scopedAppointments.filter((item) => item.status === 'held').length;
 
-        const finalizedCount = completed.length + cancelled.length;
+        const finalizedCount = completed.length + cancelled.length + noShows.length;
         const completionRate =
             finalizedCount > 0
                 ? Math.round((completed.length / finalizedCount) * 100)
@@ -61,7 +62,7 @@ export function Estadisticas() {
 
         const serviceMap = new Map();
         for (const item of scopedAppointments) {
-            if (item.status === 'cancelled') continue;
+            if (item.status === 'cancelled' || item.status === 'no_show') continue;
             const prev = serviceMap.get(item.serviceName) || {
                 name: item.serviceName,
                 count: 0,
@@ -88,6 +89,7 @@ export function Estadisticas() {
             completedCount: completed.length,
             confirmedCount: confirmed.length,
             cancelledCount: cancelled.length,
+            noShowCount: noShows.length,
             heldCount,
             completionRate,
             topServices,
@@ -151,7 +153,17 @@ export function Estadisticas() {
                             </strong>
                             <span className="stats-kpi-card__meta">
                                 {metrics.confirmedCount} confirmadas · {metrics.completedCount} completadas ·{' '}
-                                {metrics.cancelledCount} canceladas · {metrics.heldCount} retenidas
+                                {metrics.cancelledCount} canceladas · {metrics.noShowCount} inasistencias · {metrics.heldCount} retenidas
+                            </span>
+                        </article>
+
+                        <article className="stats-kpi-card">
+                            <span className="stats-kpi-card__label">Inasistencias (No-show)</span>
+                            <strong className="stats-kpi-card__value">
+                                {metrics.noShowCount}
+                            </strong>
+                            <span className="stats-kpi-card__meta">
+                                Separadas de las {metrics.cancelledCount} cancelaciones voluntarias
                             </span>
                         </article>
 
@@ -161,7 +173,7 @@ export function Estadisticas() {
                                 {metrics.completionRate === null ? 'Sin citas finalizadas' : `${metrics.completionRate}%`}
                             </strong>
                             <span className="stats-kpi-card__meta">
-                                Citas completadas frente a canceladas
+                                Citas completadas frente a canceladas e inasistencias
                             </span>
                         </article>
                     </div>

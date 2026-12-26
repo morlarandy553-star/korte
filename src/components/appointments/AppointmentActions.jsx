@@ -57,6 +57,12 @@ export function AppointmentActions({ appointment, historyEntry, now, onReschedul
                 onClick={() => changeStatus('completed')}>
                 {paid ? 'Completar cita pagada' : 'Completar sin registrar cobro'}
             </button>}
+            {appointment.status === 'confirmed' && canComplete && <button type="button" className={buttonClass}
+                aria-label={`Marcar inasistencia (No-show) de ${name}`}
+                disabled={confirming}
+                onClick={() => changeStatus('no_show')}>
+                No asistió (No-show)
+            </button>}
             {canChange && <button type="button" className={buttonClass} aria-label={`Reprogramar cita de ${name}`}
                 disabled={confirming}
                 onClick={() => onReschedule(appointment)}>

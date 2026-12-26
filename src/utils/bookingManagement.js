@@ -22,6 +22,7 @@ export function describeManagementLead(minutes) {
 
 export function managementWindowError(appointment, leadMinutes, now) {
     if (appointment.status === 'cancelled') return 'Esta cita ya está cancelada.';
+    if (appointment.status === 'no_show') return 'Esta cita fue registrada como inasistencia.';
     if (appointment.status === 'completed') return 'Esta cita ya fue completada.';
     if (appointment.status !== 'confirmed') return 'El estado de la cita requiere atención de la barbería.';
     const start = getBusinessStartInstant(appointment.date, timeToMinutes(appointment.startTime));

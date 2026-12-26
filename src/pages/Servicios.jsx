@@ -36,6 +36,11 @@ export function Servicios() {
             if (typeof appointment?.serviceId === 'string' && appointment.serviceId.trim()) {
                 ids.add(appointment.serviceId);
             }
+            if (Array.isArray(appointment?.serviceIds)) {
+                for (const id of appointment.serviceIds) {
+                    if (typeof id === 'string' && id.trim()) ids.add(id);
+                }
+            }
         }
         return ids;
     }, [appointments]);

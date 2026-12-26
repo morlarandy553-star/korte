@@ -2,6 +2,30 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const authMock = vi.hoisted(() => ({
+  hasSession: true,
+}));
+
+vi.mock('../lib/supabase/client', () => ({
+  isSupabaseConfigured: true,
+  assertPublicSupabaseKey: vi.fn(),
+  getSupabaseClient: () => ({
+    auth: {
+      getSession: () => Promise.resolve({
+        data: { session: authMock.hasSession ? { user: { id: 'barber-1' } } : null },
+        error: null,
+      }),
+      onAuthStateChange: (callback) => {
+        callback('INITIAL_SESSION', authMock.hasSession ? { user: { id: 'barber-1' } } : null);
+        return { data: { subscription: { unsubscribe: vi.fn() } } };
+      },
+      signInWithPassword: vi.fn(),
+    },
+    rpc: vi.fn(() => Promise.resolve({ data: null, error: null })),
+  }),
+}));
+
 import App from '../App';
 import { THEME_STORAGE_KEY } from '../hooks/useTheme';
 
@@ -14,10 +38,12 @@ let viewport;
 let queries;
 let originalUrl;
 
-function mount(path, width = 390) {
+async function mount(path, width = 390) {
   window.history.replaceState(null, '', path);
   viewport = width;
-  act(() => root.render(<App />));
+  await act(async () => {
+    root.render(<App />);
+  });
 }
 
 function click(element) {
@@ -46,6 +72,7 @@ function find(selector) {
 }
 
 beforeEach(() => {
+  authMock.hasSession = true;
   originalUrl = window.location.href;
   host = document.createElement('div');
   document.body.append(host);
@@ -80,8 +107,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-it('navega con cuatro destinos móviles, conserva /calendario y lleva el foco al contenido', () => {
-  mount('/inicio');
+it('navega con cuatro destinos móviles, conserva /calendario y lleva el foco al contenido', async () => {
+  await mount('/inicio');
   expect(host.querySelectorAll('nav')).toHaveLength(1);
   expect([...find('nav').children].map((item) => item.textContent)).toEqual(['Inicio', 'Agenda', 'Reservas', 'Más']);
   expect(find('nav [aria-current="page"]').textContent).toBe('Inicio');
@@ -99,8 +126,8 @@ it('navega con cuatro destinos móviles, conserva /calendario y lleva el foco al
   expect(find('button[aria-label="Nueva cita"]')).toBeTruthy();
 });
 
-it('Inicio abre Nueva cita directamente y conserva el acceso principal a Reservas sin duplicarlo', () => {
-  mount('/inicio', 414);
+it('Inicio abre Nueva cita directamente y conserva el acceso principal a Reservas sin duplicarlo', async () => {
+  await mount('/inicio', 414);
   expect(find('main a[href="/citas"]')).toBeNull();
   expect(find('nav a[href="/citas"]').textContent).toBe('Reservas');
   const create = find('main button[aria-label="Nueva cita"]');
@@ -115,8 +142,8 @@ it('Inicio abre Nueva cita directamente y conserva el acceso principal a Reserva
   expect(find('[role="dialog"]').textContent).toContain('Nueva cita');
 });
 
-it('identifica Reservas y distingue su icono de Agenda al cruzar ambos límites de navegación', () => {
-  mount('/citas', 320);
+it('identifica Reservas y distingue su icono de Agenda al cruzar ambos límites de navegación', async () => {
+  await mount('/citas', 320);
   const calendar = find('nav a[href="/calendario"] svg').innerHTML;
   const clipboard = find('nav a[href="/citas"] svg').innerHTML;
   expect(clipboard).not.toBe(calendar);
@@ -138,8 +165,8 @@ it('identifica Reservas y distingue su icono de Agenda al cruzar ambos límites 
   }
 });
 
-it('Más conserva cinco enlaces con chevrons decorativos fuera del recorrido de teclado', () => {
-  mount('/inicio');
+it('Más conserva cinco enlaces con chevrons decorativos fuera del recorrido de teclado', async () => {
+  await mount('/inicio');
   click(find('[aria-label="Más"]'));
   const links = host.querySelectorAll('dialog a');
   expect(links).toHaveLength(5);
@@ -156,8 +183,8 @@ it('Más conserva cinco enlaces con chevrons decorativos fuera del recorrido de 
   expect(find('dialog')).toBeNull();
 });
 
-it('Más abre un diálogo con nombre, recorre el foco en ambos sentidos y restaura el foco al cerrar', () => {
-  mount('/clientes', 320);
+it('Más abre un diálogo con nombre, recorre el foco en ambos sentidos y restaura el foco al cerrar', async () => {
+  await mount('/clientes', 320);
   const trigger = find('button[aria-label="Más"]');
   expect(trigger.getAttribute('aria-current')).toBe('true');
   click(trigger);
@@ -196,8 +223,8 @@ it('Más abre un diálogo con nombre, recorre el foco en ambos sentidos y restau
   expect(document.activeElement).toBe(find('main'));
 });
 
-it('cierra Más al navegar y conserva el tema entre Más y Configuración', () => {
-  mount('/inicio');
+it('cierra Más al navegar y conserva el tema entre Más y Configuración', async () => {
+  await mount('/inicio');
   click(find('[aria-label="Más"]'));
   click(find('[aria-label="Oscuro"]'));
   expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('dark');
@@ -215,8 +242,8 @@ it('cierra Más al navegar y conserva el tema entre Más y Configuración', () =
   expect(document.activeElement).toBe(find('.page-header [aria-label="Apariencia"]'));
 });
 
-it('al cambiar de ancho cierra el panel móvil, conserva el formulario y evita duplicar la navegación', () => {
-  mount('/configuracion', 360);
+it('al cambiar de ancho cierra el panel móvil, conserva el formulario y evita duplicar la navegación', async () => {
+  await mount('/configuracion', 360);
   const field = find('#shop-name');
   click(find('[aria-label="Más"]'));
   for (const width of [768, 820, 1024, 1280, 430]) {
@@ -229,8 +256,8 @@ it('al cambiar de ancho cierra el panel móvil, conserva el formulario y evita d
   }
 });
 
-it('recuerda el modo compacto e identifica los iconos al volver al escritorio', () => {
-  mount('/servicios', 1440);
+it('recuerda el modo compacto e identifica los iconos al volver al escritorio', async () => {
+  await mount('/servicios', 1440);
   const original = localStorage.getItem('korte_app_state_v1');
   expect(find('.sidebar__brand').textContent).toContain('Korte');
   click(find('[aria-label="Plegar menú"]'));
@@ -240,7 +267,7 @@ it('recuerda el modo compacto e identifica los iconos al volver al escritorio', 
   expect(localStorage.getItem('korte_app_state_v1')).toBe(original);
   act(() => root.unmount());
   root = createRoot(host);
-  mount('/servicios', 1280);
+  await mount('/servicios', 1280);
   expect(find('nav').dataset.mode).toBe('compact');
   expect(find('.sidebar__brand > span').textContent).toBe('K');
   expect(find('nav a[href="/citas"] span').textContent).toBe('Reservas');
@@ -261,7 +288,7 @@ it('recuerda el modo compacto e identifica los iconos al volver al escritorio', 
   expect(localStorage.getItem(preference)).toBe('false');
 });
 
-it('tolera fallos de lectura y escritura de la preferencia lateral', () => {
+it('tolera fallos de lectura y escritura de la preferencia lateral', async () => {
   for (const method of ['getItem', 'setItem']) {
     const original = Storage.prototype[method];
     vi.spyOn(Storage.prototype, method).mockImplementation(function (key, ...args) {
@@ -269,7 +296,7 @@ it('tolera fallos de lectura y escritura de la preferencia lateral', () => {
       return original.call(this, key, ...args);
     });
   }
-  mount('/clientes', 1280);
+  await mount('/clientes', 1280);
   click(find('[aria-label="Plegar menú"]'));
   click(find('nav a[href="/horarios"]'));
   expect(find('nav').dataset.mode).toBe('compact');
@@ -278,9 +305,16 @@ it('tolera fallos de lectura y escritura de la preferencia lateral', () => {
 
 it.each(['/reservar', '/reservar/casa-norte', '/gestionar-reserva#simulado'])(
   'mantiene %s fuera del panel administrativo',
-  (path) => {
-    mount(path);
+  async (path) => {
+    await mount(path);
     expect(find('main.reservar-container')).toBeTruthy();
     expect(find('.app-shell, .sidebar, .mobile-nav, .theme-switcher')).toBeNull();
   },
 );
+
+it('redirige rutas privadas a /login cuando no hay sesión activa', async () => {
+  authMock.hasSession = false;
+  await mount('/inicio');
+  expect(window.location.pathname).toBe('/login');
+  expect(find('#login-heading').textContent).toBe('Iniciar sesión');
+});

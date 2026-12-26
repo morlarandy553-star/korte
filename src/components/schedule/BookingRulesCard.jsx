@@ -9,6 +9,13 @@ const LEAD_TIME_OPTIONS = [
     { value: 120, label: '2 horas antes' },
 ];
 
+const BUFFER_TIME_OPTIONS = [
+    { value: 0, label: 'Sin margen (0 min)' },
+    { value: 5, label: '5 min' },
+    { value: 10, label: '10 min' },
+    { value: 15, label: '15 min' },
+];
+
 function ManagementPolicyFields({ cancelLeadMinutes, rescheduleLeadMinutes, onUpdateRules }) {
     const [cancel, setCancel] = useState(String(cancelLeadMinutes));
     const [reschedule, setReschedule] = useState(String(rescheduleLeadMinutes));
@@ -134,6 +141,36 @@ export function BookingRulesCard({ rules, onUpdateRules, onUpdateManagementPolic
                                 aria-pressed={isSelected}
                                 className={`rules-option-btn ${isSelected ? 'rules-option-btn--selected' : ''}`}
                                 onClick={() => onUpdateRules({ minLeadMinutes: option.value })}
+                            >
+                                {option.label}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            <div className="rules-group">
+                <span id="buffer-time-group-label" className="rules-group__label">
+                    Tiempo de limpieza / descanso entre citas
+                </span>
+                <p className="rules-group__help">
+                    Bloquea automáticamente un margen (0 a 60 min) al finalizar cada cita nueva.
+                </p>
+                <div
+                    className="rules-options"
+                    role="group"
+                    aria-labelledby="buffer-time-group-label"
+                >
+                    {BUFFER_TIME_OPTIONS.map((option) => {
+                        const currentBuffer = Number(rules.bufferMinutes ?? 0);
+                        const isSelected = currentBuffer === option.value;
+                        return (
+                            <button
+                                key={option.value}
+                                type="button"
+                                aria-pressed={isSelected}
+                                className={`rules-option-btn ${isSelected ? 'rules-option-btn--selected' : ''}`}
+                                onClick={() => onUpdateRules({ bufferMinutes: option.value })}
                             >
                                 {option.label}
                             </button>

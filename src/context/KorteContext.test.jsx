@@ -1269,4 +1269,109 @@ describe('KorteContext - integridad A5 del catálogo de servicios y clientes', (
             { ...orphanAppointment, startTime: '11:00' },
         ]);
     });
+
+    it('Fase 2: registra walk-in sin teléfono en minuto fuera de cuadrícula, edita citas iniciadas y gestiona no_show', () => {
+        vi.setSystemTime(new Date('2026-12-15T10:07:20-04:00'));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            rules: { isEmergencyPaused: true, minLeadMinutes: 60 },
+            clients: [{ id: 'cli-1', name: 'Carlos Méndez', phone: '+18095551420', visitsCount: 4, lastVisit: '2026-12-01' }],
+            appointments: [],
+        }));
+        mount();
+
+        // Público bloqueado por pausa y teléfono obligatorio en panel normal
+        expect(latestContext.createPublicAppointment({
+            ...beardTerms,
+            ...validRecipient,
+            date: '2026-12-15',
+            startTime: '11:30',
+        }).ok).toBe(false);
+        expect(latestContext.createAppointment({
+            ...beardTerms,
+            clientName: 'Visitante',
+            clientPhone: '',
+            date: '2026-12-15',
+            startTime: '10:30',
+        })).toMatchObject({ ok: false, code: 'INVALID_CLIENT_DETAILS' });
+
+        // Walk-in permitido a las 10:07 sin teléfono y con pausa activa
+        let walkInResult;
+        act(() => {
+            walkInResult = latestContext.createAppointment({
+                ...beardTerms,
+                channel: 'walk_in',
+                clientName: 'Pedro Presencial',
+                clientPhone: '',
+                date: '2026-12-15',
+                startTime: '10:07',
+                notes: 'Entró directo',
+            });
+        });
+        expect(walkInResult).toMatchObject({
+            ok: true,
+            appointment: {
+                clientName: 'Pedro Presencial',
+                clientPhone: '',
+                clientId: null,
+                source: 'walk_in',
+                startTime: '10:07',
+                status: 'confirmed',
+            },
+        });
+
+        // Avanza el reloj a las 10:15 (cita ya iniciada): permite editar notas, nombre y teléfono sin SLOT_UNAVAILABLE
+        vi.setSystemTime(new Date('2026-12-15T10:15:00-04:00'));
+        let edited;
+        act(() => {
+            edited = latestContext.updateAppointment(walkInResult.appointment.id, {
+                clientName: 'Pedro Walk-in',
+                clientPhone: '8095550177',
+                notes: 'Fade medio con navaja',
+            });
+        });
+        expect(edited).toMatchObject({
+            ok: true,
+            appointment: {
+                clientName: 'Pedro Walk-in',
+                clientPhone: '+18095550177',
+                notes: 'Fade medio con navaja',
+                startTime: '10:07',
+            },
+        });
+
+        // Crea una cita futura a las 11:00: no_show rechazado antes de las 11:00 y aceptado a partir de las 11:00
+        let futureResult;
+        act(() => {
+            futureResult = latestContext.createAppointment({
+                ...beardTerms,
+                clientName: 'Carlos Méndez',
+                clientPhone: '+18095551420',
+                clientId: 'cli-1',
+                date: '2026-12-15',
+                startTime: '11:00',
+            });
+        });
+        expect(futureResult.ok).toBe(true);
+        const visitsBefore = latestContext.clients.find((c) => c.id === 'cli-1').visitsCount;
+
+        expect(latestContext.changeAppointmentStatus(futureResult.appointment.id, 'no_show'))
+            .toMatchObject({ ok: false, code: 'APPOINTMENT_NOT_STARTED' });
+
+        vi.setSystemTime(new Date('2026-12-15T11:05:00-04:00'));
+        let noShowRes;
+        act(() => {
+            noShowRes = latestContext.changeAppointmentStatus(futureResult.appointment.id, 'no_show');
+        });
+        expect(noShowRes).toEqual({ ok: true });
+        const savedNoShow = latestContext.appointments.find((a) => a.id === futureResult.appointment.id);
+        expect(savedNoShow.status).toBe('no_show');
+        expect(savedNoShow.noShowAt).toBe('2026-12-15T15:05:00.000Z');
+        expect(latestContext.clients.find((c) => c.id === 'cli-1').visitsCount).toBe(visitsBefore);
+
+        // no_show es estado final y libera el intervalo de las 11:00
+        expect(latestContext.changeAppointmentStatus(savedNoShow.id, 'completed').ok).toBe(false);
+        expect(latestContext.changeAppointmentStatus(savedNoShow.id, 'cancelled').ok).toBe(false);
+        expect(latestContext.updateAppointment(savedNoShow.id, { notes: 'Cambio bloqueado' }).ok).toBe(false);
+        expect(latestContext.getSlotsForDate('2026-12-15', 20, null, new Date(), 'walk_in').slots).toContain('11:05');
+    });
 });

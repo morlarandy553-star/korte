@@ -18,7 +18,44 @@ const DAY_KEYS_BY_INDEX = [
 const TIME_24_REGEX = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
 export const BOOKING_SLOT_STEP_MINUTES = 30;
-export const NEW_APPOINTMENT_BUFFER_MINUTES = 0;
+export const DEFAULT_BUFFER_MINUTES = 0;
+export const MIN_BUFFER_MINUTES = 0;
+export const MAX_BUFFER_MINUTES = 60;
+export const NEW_APPOINTMENT_BUFFER_MINUTES = DEFAULT_BUFFER_MINUTES;
+
+export function isValidBufferMinutes(value) {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+$/.test(value.trim()))) {
+    return false;
+  }
+  const num = Number(value);
+  return Number.isInteger(num) && num >= MIN_BUFFER_MINUTES && num <= MAX_BUFFER_MINUTES;
+}
+
+export function resolveConfiguredBufferMinutes(rules) {
+  return isValidBufferMinutes(rules?.bufferMinutes) ? Number(rules.bufferMinutes) : DEFAULT_BUFFER_MINUTES;
+}
+
+export function getEffectiveEndMinutes(startMin, durationMinutes, bufferMinutes = 0) {
+  if (!Number.isFinite(startMin) || !Number.isFinite(durationMinutes) || durationMinutes <= 0) {
+    return null;
+  }
+  const safeBuffer = Number.isFinite(bufferMinutes) && bufferMinutes >= 0 ? bufferMinutes : 0;
+  return startMin + durationMinutes + safeBuffer;
+}
+export const BOOKING_CHANNELS = Object.freeze({
+  PUBLIC: 'public',
+  PANEL: 'panel',
+  CALENDAR: 'calendar',
+  WALK_IN: 'walk_in',
+});
+
+export function isInternalBookingChannel(channel) {
+  return (
+    channel === BOOKING_CHANNELS.PANEL ||
+    channel === BOOKING_CHANNELS.CALENDAR ||
+    channel === BOOKING_CHANNELS.WALK_IN
+  );
+}
 export const FAMILY_BUFFER_MODES = Object.freeze({
   AFTER_GROUP: 'after-group',
   BETWEEN_MEMBERS: 'between-members',
@@ -375,7 +412,7 @@ export function validateAppointmentsForAvailability(appointments, ignoreAppointm
   const ignoredId = unambiguousIgnoredId(appointments, ignoreAppointmentId);
   for (const appt of appointments) {
     if (!isPlainObjectRecord(appt)) return { valid: false, reason: 'Existe un registro de cita con formato inválido en la agenda; no se pueden calcular horarios disponibles.' };
-    if (isAppointmentBeingRescheduled(appt, ignoredId) || appt.status === 'cancelled') continue;
+    if (isAppointmentBeingRescheduled(appt, ignoredId) || appt.status === 'cancelled' || appt.status === 'no_show') continue;
     const statusLabel = appt.status === 'completed' ? 'completada' : appt.status === 'confirmed' ? 'confirmada' : 'de estado desconocido';
     if (!isValidISODate(appt.date)) return { valid: false, reason: `Existe una cita ${statusLabel} con fecha inválida en la agenda; no se pueden calcular horarios disponibles.` };
     if (!getAppointmentInterval(appt)) {
@@ -590,7 +627,11 @@ function resolveDayAvailabilityContext({
   ignoreAppointmentId = null,
   now = new Date(),
   timeZone,
+  channel = BOOKING_CHANNELS.PUBLIC,
 }) {
+  const normalizedChannel = isInternalBookingChannel(channel) ? channel : BOOKING_CHANNELS.PUBLIC;
+  const isInternal = isInternalBookingChannel(normalizedChannel);
+
   const weeklyValidation = validateWeeklySchedule(schedule);
   if (!weeklyValidation.valid) return { ok: false, code: weeklyValidation.code, reason: weeklyValidation.reason };
   if (!isValidISODate(dateISO)) {
@@ -604,7 +645,7 @@ function resolveDayAvailabilityContext({
     return { ok: false, reason: 'Selecciona un servicio con duración válida.' };
   }
 
-  if (rules?.isEmergencyPaused) {
+  if (!isInternal && rules?.isEmergencyPaused) {
     return {
       ok: false,
       reason: rules.emergencyNote?.trim()
@@ -667,12 +708,20 @@ function resolveDayAvailabilityContext({
     };
   }
 
-  const rawMinLead = Number(rules?.minLeadMinutes ?? 0);
+  const rawMinLead = isInternal ? 0 : Number(rules?.minLeadMinutes ?? 0);
   const minLead = Number.isFinite(rawMinLead) && rawMinLead >= 0 ? rawMinLead : 0;
 
   const earliestInstant = new Date(now.getTime() + Math.ceil(minLead * MILLISECONDS_PER_MINUTE));
   if (!Number.isFinite(earliestInstant.getTime())) return { ok: false, reason: 'La anticipación mínima configurada no es válida.' };
-  const earliestStart = minLead === 0 ? businessNow : getBusinessTime(earliestInstant, timeZone);
+  const earliestStart = normalizedChannel === BOOKING_CHANNELS.WALK_IN
+    ? {
+        dateISO: businessNow.dateISO,
+        millisecondsOfDay:
+          Math.floor(businessNow.millisecondsOfDay / MILLISECONDS_PER_MINUTE) * MILLISECONDS_PER_MINUTE,
+      }
+    : minLead === 0
+      ? businessNow
+      : getBusinessTime(earliestInstant, timeZone);
 
   const breaks = normalizeDayBreaks(daySchedule).map((brk) => ({
     startMin: timeToMinutes(brk.startTime),
@@ -700,7 +749,10 @@ function resolveDayAvailabilityContext({
   );
   const blockingAppointments = rawAppointments
     .filter((appt) =>
-      appt.status !== 'cancelled' && appt.date === dateISO && !isAppointmentBeingRescheduled(appt, ignoredId)
+      appt.status !== 'cancelled' &&
+      appt.status !== 'no_show' &&
+      appt.date === dateISO &&
+      !isAppointmentBeingRescheduled(appt, ignoredId)
     )
     .map((appt) => ({
       id: appt.id,
@@ -710,12 +762,15 @@ function resolveDayAvailabilityContext({
       ...getAppointmentInterval(appt),
     }));
 
+  const configuredBuffer = resolveConfiguredBufferMinutes(rules);
+
   return {
     ok: true,
+    channel: normalizedChannel,
     openMin,
     closeMin,
     duration: serviceDuration,
-    buffer: rescheduling ? getStoredAppointmentBuffer(rescheduling) : NEW_APPOINTMENT_BUFFER_MINUTES,
+    buffer: rescheduling ? getStoredAppointmentBuffer(rescheduling) : configuredBuffer,
     currentSlot,
     preservedFamilySlot,
     dateISO,
@@ -736,7 +791,11 @@ function evaluateCandidateInterval(ctx, startMin, duration, preservedSlot = null
     };
   }
 
-  if (startMin !== ctx.currentSlot && startMin % BOOKING_SLOT_STEP_MINUTES !== 0) {
+  if (
+    ctx.channel !== BOOKING_CHANNELS.WALK_IN &&
+    startMin !== ctx.currentSlot &&
+    startMin % BOOKING_SLOT_STEP_MINUTES !== 0
+  ) {
     return {
       valid: false,
       reason: 'El turno debe empezar en una hora terminada en :00 o :30.',
@@ -821,10 +880,13 @@ export function getAvailableSlots(params) {
   }
 
   const slots = [];
+  const isWalkIn = ctx.channel === BOOKING_CHANNELS.WALK_IN;
+  const firstStart = isWalkIn ? ctx.openMin : firstBookingStartMinute(ctx.openMin);
+  const step = isWalkIn ? 1 : BOOKING_SLOT_STEP_MINUTES;
   for (
-    let start = firstBookingStartMinute(ctx.openMin);
+    let start = firstStart;
     start + ctx.duration <= ctx.closeMin;
-    start += BOOKING_SLOT_STEP_MINUTES
+    start += step
   ) {
     if (evaluateCandidateMinute(ctx, start).valid) {
       slots.push(minutesToTime(start));
@@ -864,6 +926,7 @@ export function validateAppointmentSlot({
   ignoreAppointmentId = null,
   now = new Date(),
   timeZone,
+  channel = BOOKING_CHANNELS.PUBLIC,
 }) {
   const startMin = timeToMinutes(startTime);
   if (startMin === null) {
@@ -881,6 +944,7 @@ export function validateAppointmentSlot({
     ignoreAppointmentId,
     now,
     timeZone,
+    channel,
   });
 
   if (!ctx.ok) {

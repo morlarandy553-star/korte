@@ -16,6 +16,7 @@ const STATUS_FILTERS = [
     { key: 'confirmed', label: 'Confirmadas' },
     { key: 'held', label: 'Retenidas' },
     { key: 'completed', label: 'Completadas' },
+    { key: 'no_show', label: 'No asistió (No-show)' },
     { key: 'cancelled', label: 'Canceladas' },
 ];
 
@@ -83,6 +84,7 @@ export function Citas() {
             confirmed: 0,
             held: 0,
             completed: 0,
+            no_show: 0,
             cancelled: 0,
         };
         for (const item of dateScopedAppointments) {
@@ -177,6 +179,7 @@ export function Citas() {
         const messages = {
             completed: `Cita de ${target.clientName} completada (${formatPriceRD(target.price)}).`,
             cancelled: `Cita de ${target.clientName} cancelada.`,
+            no_show: `Cita de ${target.clientName} registrada como inasistencia (No-show).`,
         };
         setFeedback(messages[nextStatus] || 'Estado de cita actualizado.');
     }

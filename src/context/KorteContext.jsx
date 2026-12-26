@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BOOKING_CHANNELS,
+  DEFAULT_BUFFER_MINUTES,
   FAMILY_BUFFER_MODES,
   BOOKING_SLOT_STEP_MINUTES,
   MAX_GROUP_BOOKING_SIZE,
-  NEW_APPOINTMENT_BUFFER_MINUTES,
   findConflictingAppointmentsForBlock,
   findConflictingAppointmentsForDaySchedule,
   getAvailableGroupSlots,
@@ -12,6 +13,8 @@ import {
   getDayKeyFromISO,
   getStoredAppointmentBuffer,
   isGroupAppointment,
+  isValidBufferMinutes,
+  resolveConfiguredBufferMinutes,
   timeToMinutes,
   normalizeBlock,
   normalizeDayBreaks,
@@ -58,6 +61,7 @@ import {
   validatePublicGroupBookingInput,
 } from '../utils/groupBooking';
 import {
+  combineSelectedServicesTerms,
   getAppointmentServiceTerms,
   matchesAppointmentServiceTerms,
   SERVICE_TERMS_CHANGED_MESSAGE,
@@ -169,6 +173,7 @@ const DEFAULT_RULES = {
   isEmergencyPaused: false,
   emergencyNote: '',
   minLeadMinutes: 30,
+  bufferMinutes: DEFAULT_BUFFER_MINUTES,
 };
 
 const DEFAULT_CLIENTS = [
@@ -212,6 +217,7 @@ function sanitizeRules(rawRules) {
     emergencyNote: typeof merged.emergencyNote === 'string' ? merged.emergencyNote : '',
     cancelLeadMinutes: isValidManagementLead(merged.cancelLeadMinutes) ? merged.cancelLeadMinutes : 0,
     rescheduleLeadMinutes: isValidManagementLead(merged.rescheduleLeadMinutes) ? merged.rescheduleLeadMinutes : 0,
+    bufferMinutes: resolveConfiguredBufferMinutes(merged),
     minLeadMinutes:
       Number.isFinite(Number(merged.minLeadMinutes)) && Number(merged.minLeadMinutes) >= 0
         ? Number(merged.minLeadMinutes)
@@ -355,6 +361,7 @@ export function KorteProvider({ children }) {
   const publicReceiptPaymentsRef = useRef(new Set());
   const integrityRef = useRef(initial.integrity);
   const recentGroupSubmissionsRef = useRef(new Set());
+  const completedIdempotencyKeysRef = useRef(new Map());
 
   const updateIntegrity = useCallback((next) => {
     integrityRef.current = next;
@@ -698,7 +705,13 @@ export function KorteProvider({ children }) {
           error: 'No se encontró un servicio único para eliminar.',
         };
       }
-      if (stateRef.current.appointments.some((appointment) => appointment.serviceId === target.id)) {
+      if (
+        stateRef.current.appointments.some(
+          (appointment) =>
+            appointment.serviceId === target.id ||
+            (Array.isArray(appointment.serviceIds) && appointment.serviceIds.includes(target.id))
+        )
+      ) {
         return {
           ok: false,
           code: 'SERVICE_HAS_APPOINTMENTS',
@@ -837,6 +850,9 @@ export function KorteProvider({ children }) {
       if (Object.keys(DEFAULT_BOOKING_MANAGEMENT_POLICY).some((key) =>
         Object.hasOwn(patch ?? {}, key) && !isValidManagementLead(patch[key]))) {
         return { ok: false, code: 'INVALID_MANAGEMENT_POLICY', error: 'Indica una anticipación entera y no negativa en minutos.' };
+      }
+      if (Object.hasOwn(patch ?? {}, 'bufferMinutes') && !isValidBufferMinutes(patch.bufferMinutes)) {
+        return { ok: false, code: 'INVALID_BUFFER_MINUTES', error: 'Indica un margen de limpieza entero entre 0 y 60 minutos.' };
       }
       return commitNextState((prev) => ({
         ...prev,
@@ -991,7 +1007,13 @@ export function KorteProvider({ children }) {
     }
 
     function createAppointment(payload) {
-      return saveNewAppointment(payload, payload?.source === 'calendar' ? 'calendar' : 'panel');
+      const source =
+        payload?.channel === BOOKING_CHANNELS.WALK_IN || payload?.isWalkIn === true || payload?.source === 'walk_in'
+          ? 'walk_in'
+          : payload?.source === 'calendar'
+            ? 'calendar'
+            : 'panel';
+      return saveNewAppointment(payload, source);
     }
 
     function createPublicAppointment(payload) {
@@ -1227,6 +1249,13 @@ export function KorteProvider({ children }) {
     }
 
     function collectAppointmentPayment(appointmentId, input) {
+      const idempotencyKey = typeof input?.idempotencyKey === 'string' && input.idempotencyKey.trim()
+        ? `collect:${input.idempotencyKey.trim()}`
+        : '';
+      if (idempotencyKey && completedIdempotencyKeysRef.current.has(idempotencyKey)) {
+        return completedIdempotencyKeysRef.current.get(idempotencyKey);
+      }
+
       const resolved = resolveAppointment(appointmentId);
       if (!resolved.ok) return resolved;
       const { target, entry: historyEntry } = resolved;
@@ -1254,7 +1283,10 @@ export function KorteProvider({ children }) {
         if (!verification.ok) return verification;
         const changes = completion ? new Map([[target, completion.appointment]]) : new Map();
         const committed = savePaymentTransitions(new Map([[payment.id, verification.payment]]), changes, clients);
-        return committed.ok ? { ok: true } : committed;
+        if (!committed.ok) return committed;
+        const okResult = { ok: true };
+        if (idempotencyKey) completedIdempotencyKeysRef.current.set(idempotencyKey, okResult);
+        return okResult;
       }
 
       const groupId = isGroupAppointment(target) ? target.bookingGroupId : null;
@@ -1289,7 +1321,10 @@ export function KorteProvider({ children }) {
       const committed = commitNextState({ ...current, clients, appointments: nextAppointments }, {
         storedChanges: { payments: [...payments, verification.payment] }, preserveAppointmentRows: true, checkedPaymentIds: [id],
       });
-      return committed.ok ? { ok: true } : committed;
+      if (!committed.ok) return committed;
+      const okResult = { ok: true };
+      if (idempotencyKey) completedIdempotencyKeysRef.current.set(idempotencyKey, okResult);
+      return okResult;
     }
 
     function rejectBookingProof(paymentId, input) {
@@ -1530,12 +1565,13 @@ export function KorteProvider({ children }) {
         };
       }
 
+      const configuredBuffer = resolveConfiguredBufferMinutes(current.rules);
       const createdAt = nowInstant.toISOString();
       const createdAppointments = resolvedMembers.map((member, index) => {
         const slotItem = groupValidation.items[index];
         return {
           ...member.terms,
-          bufferMinutes: NEW_APPOINTMENT_BUFFER_MINUTES,
+          bufferMinutes: configuredBuffer,
           date: payload.date,
           startTime: slotItem.startTime,
           clientId: null,
@@ -1587,10 +1623,44 @@ export function KorteProvider({ children }) {
         return { ok: false, code: 'CORRUPT_STATE', error: integrity.reason };
       }
       const isPublic = source === 'whatsapp_link';
+      const isWalkIn =
+        !isPublic &&
+        (source === 'walk_in' || payload?.channel === BOOKING_CHANNELS.WALK_IN || payload?.isWalkIn === true);
+      const channel = isPublic
+        ? BOOKING_CHANNELS.PUBLIC
+        : isWalkIn
+          ? BOOKING_CHANNELS.WALK_IN
+          : source === 'calendar'
+            ? BOOKING_CHANNELS.CALENDAR
+            : BOOKING_CHANNELS.PANEL;
+
       const submissionKey = isPublic && typeof payload?.submissionId === 'string' ? payload.submissionId.trim() : '';
       if (hasPublicSubmission(submissionKey, current.appointments)) return duplicatePublicSubmission;
-      const service = findUniqueRecordById(current.services, payload?.serviceId);
-      const terms = service?.isActive === true ? getAppointmentServiceTerms(service) : null;
+      const internalIdempotencyKey = !isPublic && typeof payload?.idempotencyKey === 'string' && payload.idempotencyKey.trim()
+        ? `appt:${payload.idempotencyKey.trim()}`
+        : '';
+      if (internalIdempotencyKey && completedIdempotencyKeysRef.current.has(internalIdempotencyKey)) {
+        return completedIdempotencyKeysRef.current.get(internalIdempotencyKey);
+      }
+
+      const requestedServiceIds = Array.isArray(payload?.serviceIds) && payload.serviceIds.length > 0
+        ? payload.serviceIds
+        : null;
+      let terms = null;
+      if (requestedServiceIds) {
+        if (new Set(requestedServiceIds).size !== requestedServiceIds.length) {
+          return { ok: false, code: 'SERVICE_UNAVAILABLE', error: SERVICE_UNAVAILABLE_MESSAGE };
+        }
+        const catalogMatches = requestedServiceIds.map((srvId) => findUniqueRecordById(current.services, srvId));
+        if (catalogMatches.some((srv) => !srv || srv.isActive !== true)) {
+          return { ok: false, code: 'SERVICE_UNAVAILABLE', error: SERVICE_UNAVAILABLE_MESSAGE };
+        }
+        terms = combineSelectedServicesTerms(catalogMatches);
+      } else {
+        const service = findUniqueRecordById(current.services, payload?.serviceId);
+        terms = service?.isActive === true ? getAppointmentServiceTerms(service) : null;
+      }
+
       if (!terms || !isHistoricalPrice(terms.price)) {
         return { ok: false, code: 'SERVICE_UNAVAILABLE', error: SERVICE_UNAVAILABLE_MESSAGE };
       }
@@ -1608,6 +1678,7 @@ export function KorteProvider({ children }) {
         blockedDates: current.blockedDates,
         appointmentHistory: historyRef.current,
         now,
+        channel,
       });
 
       if (!slotValidation.valid) {
@@ -1618,9 +1689,14 @@ export function KorteProvider({ children }) {
         };
       }
 
-      const { client: details, valid, errors } = validateClientDetails({
-        name: payload.clientName, phone: payload.clientPhone, contactName: payload.contactName,
-      });
+      const { client: details, valid, errors } = validateClientDetails(
+        {
+          name: payload.clientName,
+          phone: payload.clientPhone,
+          contactName: payload.contactName,
+        },
+        { phoneOptional: isWalkIn },
+      );
       if (!valid) return { ok: false, code: 'INVALID_CLIENT_DETAILS', errors, error: Object.values(errors)[0] };
 
       let linkedClient = null;
@@ -1631,7 +1707,7 @@ export function KorteProvider({ children }) {
           if (!linkedClient) {
             return { ok: false, code: 'CLIENT_SELECTION_REQUIRED', error: 'La ficha seleccionada ya no está disponible. Vuelve a elegir el cliente.' };
           }
-        } else {
+        } else if (details.phone) {
           if (payload.createNewClient !== true && findClientsByPhone(current.clients, details.phone).length > 0) {
             return { ok: false, code: 'CLIENT_SELECTION_REQUIRED', error: 'Selecciona una ficha o confirma que es otra persona con ese teléfono.' };
           }
@@ -1642,9 +1718,12 @@ export function KorteProvider({ children }) {
 
       const id = crypto.randomUUID();
       if (historyRef.current.ids.has(id)) return { ok: false, code: 'AMBIGUOUS_APPOINTMENT_ID', error: 'No se pudo asignar un identificador único a la cita.' };
+      const { serviceIds: combinedIds, ...persistedTerms } = terms;
+      const configuredBuffer = resolveConfiguredBufferMinutes(current.rules);
       const created = {
-        ...terms,
-        bufferMinutes: NEW_APPOINTMENT_BUFFER_MINUTES,
+        ...persistedTerms,
+        ...(Array.isArray(combinedIds) && combinedIds.length > 1 ? { serviceIds: combinedIds } : {}),
+        bufferMinutes: configuredBuffer,
         date: payload.date,
         startTime: payload.startTime,
         clientId: linkedClient?.id ?? null,
@@ -1671,7 +1750,14 @@ export function KorteProvider({ children }) {
         appointments: [created, ...current.appointments],
       });
 
-      return committed.ok ? { ok: true, appointment: created } : { ok: false, code: committed.code, error: committed.error };
+      if (!committed.ok) {
+        return { ok: false, code: committed.code, error: committed.error };
+      }
+      const successResult = { ok: true, appointment: created };
+      if (internalIdempotencyKey) {
+        completedIdempotencyKeysRef.current.set(internalIdempotencyKey, successResult);
+      }
+      return successResult;
     }
 
     function resolveAppointment(id) {
@@ -1857,14 +1943,18 @@ export function KorteProvider({ children }) {
               ? 'No se puede modificar una cita que ya fue completada.'
               : target.status === 'cancelled'
                 ? 'No se puede modificar una cita cancelada.'
-                : 'Solo se puede reprogramar una cita confirmada.',
+                : target.status === 'no_show'
+                  ? 'No se puede modificar una cita marcada como inasistencia.'
+                  : 'Solo se puede reprogramar una cita confirmada.',
         };
       }
       if (entry.messages.length) return invalidHistoryEntry(entry);
 
       const nextDate = payload?.date ?? target.date;
       const nextStartTime = payload?.startTime ?? target.startTime;
-      if (target.paymentId || target.status === 'held') {
+      const scheduleChanged = nextDate !== target.date || nextStartTime !== target.startTime;
+
+      if (scheduleChanged && (target.paymentId || target.status === 'held')) {
         const payment = financeRef.current.entries.get(target.paymentId)?.payment;
         if (!payment) return unsafePayment;
         const unresolved = payment.deadlineAt && !payment.resolution &&
@@ -1874,30 +1964,52 @@ export function KorteProvider({ children }) {
           return { ok: false, code: 'PAYMENT_DEADLINE_CONFLICT', error: 'La cita retenida debe empezar a partir del vencimiento de pago ya acordado.' };
         }
       }
-      const movesFamilyMember = isGroupAppointment(target) &&
-        (nextDate !== target.date || nextStartTime !== target.startTime);
-      const slotValidation = validateAppointmentSlot({
-        dateISO: nextDate,
-        startTime: nextStartTime,
-        durationMinutes: target.durationMinutes,
-        schedule: current.schedule,
-        rules: current.rules,
-        blockedDates: current.blockedDates,
-        appointmentHistory: historyRef.current,
-        ignoreAppointmentId: appointmentId,
-      });
 
-      if (!slotValidation.valid) {
+      const movesFamilyMember = isGroupAppointment(target) && scheduleChanged;
+
+      if (scheduleChanged) {
+        const slotValidation = validateAppointmentSlot({
+          dateISO: nextDate,
+          startTime: nextStartTime,
+          durationMinutes: target.durationMinutes,
+          schedule: current.schedule,
+          rules: current.rules,
+          blockedDates: current.blockedDates,
+          appointmentHistory: historyRef.current,
+          ignoreAppointmentId: appointmentId,
+        });
+
+        if (!slotValidation.valid) {
+          return {
+            ok: false,
+            code: slotValidation.code ?? 'SLOT_UNAVAILABLE',
+            error: slotValidation.reason,
+          };
+        }
+      } else if (target.paymentId || target.status === 'held') {
+        const payment = financeRef.current.entries.get(target.paymentId)?.payment;
+        if (!payment) return unsafePayment;
+      }
+
+      const nameChanged = target.clientId === null && payload?.clientName !== undefined && payload.clientName !== target.clientName;
+      const cleanedName = nameChanged ? cleanPersonName(payload.clientName) : target.clientName;
+      if (nameChanged && (cleanedName.length < 2 || !/\p{L}/u.test(cleanedName))) {
         return {
           ok: false,
-          code: slotValidation.code ?? 'SLOT_UNAVAILABLE',
-          error: slotValidation.reason,
+          code: 'INVALID_CLIENT_DETAILS',
+          error: 'Escribe el nombre de quien recibe el servicio (mínimo 2 caracteres).',
         };
       }
 
       const phoneChanged = payload?.clientPhone !== undefined && payload.clientPhone !== target.clientPhone;
-      const normalizedPhone = phoneChanged ? normalizePhoneToE164(payload.clientPhone) : target.clientPhone;
-      if (phoneChanged && !normalizedPhone) {
+      const allowEmptyWalkInPhone =
+        target.source === 'walk_in' &&
+        typeof payload?.clientPhone === 'string' &&
+        payload.clientPhone.trim() === '';
+      const normalizedPhone = phoneChanged
+        ? (allowEmptyWalkInPhone ? '' : normalizePhoneToE164(payload.clientPhone))
+        : target.clientPhone;
+      if (phoneChanged && !allowEmptyWalkInPhone && !normalizedPhone) {
         return { ok: false, code: 'INVALID_CLIENT_DETAILS', error: validatePhoneInput(payload.clientPhone) || 'Ingresa un teléfono de contacto válido.' };
       }
       const contactChanged = payload?.contactName !== undefined && payload.contactName !== target.contactName;
@@ -1906,6 +2018,7 @@ export function KorteProvider({ children }) {
 
       const updatedAppointment = {
         ...target,
+        clientName: cleanedName,
         clientPhone: normalizedPhone,
         ...(contactChanged ? { contactName: cleanPersonName(payload.contactName) } : {}),
         date: nextDate,
@@ -1972,7 +2085,7 @@ export function KorteProvider({ children }) {
     }
 
     function changeAppointmentStatus(appointmentId, nextStatus) {
-      if (nextStatus !== 'completed' && nextStatus !== 'cancelled') {
+      if (nextStatus !== 'completed' && nextStatus !== 'cancelled' && nextStatus !== 'no_show') {
         return { ok: false, error: 'Estado de cita no permitido.' };
       }
 
@@ -1990,17 +2103,42 @@ export function KorteProvider({ children }) {
               ? 'Una cita completada no puede cambiar de estado.'
               : target.status === 'cancelled'
                 ? 'Una cita cancelada no puede cambiar de estado.'
-                : 'Una cita retenida por un pago pendiente todavía no puede completarse.',
+                : target.status === 'no_show'
+                  ? 'Una cita marcada como inasistencia no puede cambiar de estado.'
+                  : nextStatus === 'no_show'
+                    ? 'Una cita retenida por un pago pendiente no puede marcarse como inasistencia.'
+                    : 'Una cita retenida por un pago pendiente todavía no puede completarse.',
         };
       }
       if (entry.messages.length) return invalidHistoryEntry(entry);
       if (cancellingHold && !financeRef.current.entries.has(target.paymentId)) return unsafePayment;
 
-      const completion = nextStatus === 'completed' ? completionChanges(target, new Date()) : null;
+      const now = new Date();
+      if (nextStatus === 'no_show') {
+        if (!hasAppointmentStarted(target, now)) {
+          return {
+            ok: false,
+            code: 'APPOINTMENT_NOT_STARTED',
+            error: 'No puedes marcar inasistencia antes de la hora de inicio.',
+          };
+        }
+        const updatedNoShow = {
+          ...target,
+          status: 'no_show',
+          noShowAt: now.toISOString(),
+        };
+        const committedNoShow = commitNextState({
+          ...current,
+          appointments: current.appointments.map((item) => (item === target ? updatedNoShow : item)),
+        }, target.paymentId ? { preserveAppointmentRows: true } : undefined);
+        return committedNoShow.ok ? { ok: true } : { ok: false, code: committedNoShow.code, error: committedNoShow.error };
+      }
+
+      const completion = nextStatus === 'completed' ? completionChanges(target, now) : null;
       if (completion && !completion.ok) return completion;
       const updated = completion?.appointment ?? { ...target, status: nextStatus };
       if (nextStatus === 'cancelled' && target.paymentId) {
-        updated.cancelledAt = new Date().toISOString();
+        updated.cancelledAt = now.toISOString();
         updated.cancellationReason = 'manual';
       }
       const committed = commitNextState({
@@ -2080,11 +2218,24 @@ export function KorteProvider({ children }) {
         timer = window.setTimeout(check, delay);
       }
     }
+    function handleVisibilityChange() {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        check();
+      }
+    }
     check();
     window.addEventListener('focus', check);
+    window.addEventListener('online', check);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener('focus', check);
+      window.removeEventListener('online', check);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
   }, [actions, integrity.status]);
 
@@ -2095,7 +2246,7 @@ export function KorteProvider({ children }) {
   const paymentSettings = useMemo(() => inspectPaymentSettings(state.paymentSettings), [state.paymentSettings]);
 
   const getSlotsForDate = useCallback(
-    (dateISO, durationMinutes, ignoreAppointmentId = null, now = new Date()) => {
+    (dateISO, durationMinutes, ignoreAppointmentId = null, now = new Date(), channel = BOOKING_CHANNELS.PUBLIC) => {
       if (integrity.status !== 'healthy') return { slots: [], reason: integrity.reason || 'El estado requiere reparación.', code: integrity.status === 'schedule-corrupt' ? 'INVALID_SCHEDULE' : 'CORRUPT_STATE' };
       return getAvailableSlots({
         dateISO,
@@ -2106,6 +2257,7 @@ export function KorteProvider({ children }) {
         appointmentHistory,
         ignoreAppointmentId,
         now,
+        channel,
       });
     },
     [state.schedule, state.rules, state.blockedDates, appointmentHistory, integrity]

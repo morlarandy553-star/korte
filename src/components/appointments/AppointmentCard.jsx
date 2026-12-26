@@ -14,6 +14,7 @@ const STATUS_META = {
     confirmed: { label: 'Confirmada', modifier: 'confirmed' },
     completed: { label: 'Completada', modifier: 'completed' },
     cancelled: { label: 'Cancelada', modifier: 'cancelled' },
+    no_show: { label: 'No asistió (No-show)', modifier: 'no-show' },
 };
 
 function formatPriceRD(amount) {

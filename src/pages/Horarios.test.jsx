@@ -24,10 +24,11 @@ describe('Horarios: edición y persistencia semanal', () => {
     });
     afterEach(() => { if (root) act(() => root.unmount()); host?.remove(); vi.restoreAllMocks(); });
 
-    it('mantiene la pausa y la anticipación al retirar los ajustes de margen e intervalo', () => {
-        expect(host.textContent).not.toMatch(/Margen entre citas|Margen en reservas familiares|Intervalo de agenda/);
+    it('mantiene la pausa, la anticipación y el margen de limpieza configurable', () => {
         click('1 hora antes');
         expect(api.updateBookingRules).toHaveBeenCalledWith({ minLeadMinutes: 60 });
+        click('10 min');
+        expect(api.updateBookingRules).toHaveBeenCalledWith({ bufferMinutes: 10 });
         click('Pausar ahora');
         expect(api.toggleEmergencyPause).toHaveBeenCalledOnce();
     });

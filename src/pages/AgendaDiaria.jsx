@@ -14,7 +14,13 @@ import { formatPhoneForDisplay } from '../utils/phone';
 import { countdown, dateLabel, money, paymentLabel } from './inicioModel';
 import { dailyTimeline, restrictedStarts } from './agendaDiaria.js';
 
-const labels = { confirmed: 'Confirmada', completed: 'Completada', held: 'Retenida por pago', cancelled: 'Cancelada' };
+const labels = {
+    confirmed: 'Confirmada',
+    completed: 'Completada',
+    held: 'Retenida por pago',
+    cancelled: 'Cancelada',
+    no_show: 'No asistió (No-show)',
+};
 const views = { appointments: 'Solo citas', agenda: 'Agenda', available: 'Disponibles' };
 
 export function DayHeader({ date, monday, today, appointments, onDate, onCreate }) {
@@ -169,6 +175,8 @@ export function AgendaDiaria({ day, today, actions, onBook, onWeek, view, onView
         events.filter((event) => event.type === (view === 'available' ? 'free' : 'appointment'));
     const cancelled = appointments.filter((item) => item?.date === day.dateISO && item.status === 'cancelled')
         .sort((a, b) => historicalText(a.startTime).localeCompare(historicalText(b.startTime)));
+    const noShows = appointments.filter((item) => item?.date === day.dateISO && item.status === 'no_show')
+        .sort((a, b) => historicalText(a.startTime).localeCompare(historicalText(b.startTime)));
     const next = day.dayAppointments.find((item) => item.status === 'confirmed' &&
         !history.entries.get(item).messages.length && !hasAppointmentStarted(item, now));
     const completed = day.dayAppointments.filter((item) => item.status === 'completed').length;
@@ -234,6 +242,10 @@ export function AgendaDiaria({ day, today, actions, onBook, onWeek, view, onView
                     );
                 })}
             </ol>
+            {view !== 'available' && noShows.length > 0 && <details className="agenda-cancelled agenda-noshow">
+                <summary>Inasistencias ({noShows.length}) <AppIcon name="chevronRight" size={16} /></summary>
+                {noShows.map((item) => <div key={history.entries.get(item).key}>{renderItem(item)}</div>)}
+            </details>}
             {view !== 'available' && cancelled.length > 0 && <details className="agenda-cancelled">
                 <summary>Canceladas ({cancelled.length}) <AppIcon name="chevronRight" size={16} /></summary>
                 {cancelled.map((item) => <div key={history.entries.get(item).key}>{renderItem(item)}</div>)}

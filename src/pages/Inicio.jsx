@@ -17,7 +17,13 @@ import { formatGroupBadge } from '../utils/groupBooking';
 import { countdown, dateLabel, getInicioModel, money, paymentLabel } from './inicioModel';
 import './Inicio.css';
 
-const STATUS_LABELS = { confirmed: 'Confirmada', completed: 'Completada', cancelled: 'Cancelada', held: 'Retenida' };
+const STATUS_LABELS = {
+    confirmed: 'Confirmada',
+    completed: 'Completada',
+    cancelled: 'Cancelada',
+    held: 'Retenida',
+    no_show: 'No asistió (No-show)',
+};
 const clientName = (item) => historicalText(item.clientName, 'Cliente no disponible');
 const price = (item) => money(Math.round(item.price * 100));
 const phone = (item) => formatPhoneForDisplay(historicalText(item.clientPhone));

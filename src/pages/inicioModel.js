@@ -71,6 +71,7 @@ function agendaMessage(agenda, incomplete, booking) {
     if (!agenda.length) return booking.message;
     if (agenda.every((item) => item.status === 'completed')) return 'Has completado todas tus citas de hoy.';
     if (agenda.every((item) => item.status === 'cancelled')) return 'Todas las citas de hoy fueron canceladas.';
+    if (agenda.every((item) => item.status === 'no_show')) return 'Todas las citas de hoy se registraron como inasistencia.';
     return '';
 }
 
@@ -88,7 +89,7 @@ function dailyProjection(agenda) {
 export function paymentLabel(appointment, status, issues) {
     if (status) return PAYMENT_STATUS_LABELS[status];
     if (issues || appointment.paymentId) return 'Pago sin verificar';
-    return appointment.status === 'cancelled' ? '' : 'Por cobrar';
+    return appointment.status === 'cancelled' || appointment.status === 'no_show' ? '' : 'Por cobrar';
 }
 
 export function getInicioModel(context, now) {

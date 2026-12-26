@@ -1,0 +1,101 @@
+.login-shell {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-5);
+  background-color: var(--color-bg);
+  color: var(--color-text-primary);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 25rem;
+  padding: var(--space-6);
+  border-radius: var(--radius-card);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.login-card__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.login-card__brand {
+  font-size: var(--text-secondary);
+  font-weight: var(--font-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--color-text-secondary);
+}
+
+.login-card__title {
+  font-size: var(--text-page-title);
+  font-weight: var(--font-bold);
+  line-height: var(--leading-tight);
+}
+
+.login-card__subtitle {
+  font-size: var(--text-body);
+  color: var(--color-text-secondary);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.login-field__label {
+  font-size: var(--text-body);
+  font-weight: var(--font-medium);
+}
+
+.login-field__input {
+  min-height: var(--ui-control-size);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--color-border);
+  background-color: var(--color-bg);
+  color: var(--color-text-primary);
+}
+
+.login-field__input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.login-error {
+  padding: var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-danger, #c62828);
+  color: var(--color-danger, #c62828);
+  font-size: var(--text-body);
+}
+
+.login-submit {
+  min-height: var(--ui-control-size);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-control);
+  background-color: var(--color-accent, var(--color-text-primary));
+  color: var(--color-accent-contrast, var(--color-bg));
+  font-weight: var(--font-semibold);
+  cursor: pointer;
+  transition: opacity var(--transition-fast);
+}
+
+.login-submit:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

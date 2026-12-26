@@ -51,7 +51,7 @@ function getCalendarDay(dateISO, { schedule, blockedDates, appointments, rules, 
         ? schedule.find((day) => day.key === getDayKeyFromISO(dateISO))
         : null;
     const dayAppointments = appointments
-        .filter((appt) => appt?.date === dateISO && appt.status !== 'cancelled' && isValidTime24(appt.startTime))
+        .filter((appt) => appt?.date === dateISO && appt.status !== 'cancelled' && appt.status !== 'no_show' && isValidTime24(appt.startTime))
         .sort((a, b) => a.startTime.localeCompare(b.startTime));
     const blocks = getBlocksCoveringDate(blockedDates, dateISO);
     const unverifiable = integrity.status !== 'healthy' || !!appointmentHistory.availabilityError(dateISO);
@@ -204,7 +204,12 @@ export function Calendario() {
     }
 
     function handleStatusSaved(appointment, status) {
-        setFeedback(`Cita de ${appointment.clientName} ${status === 'completed' ? 'completada' : 'cancelada'}.`);
+        const label = status === 'completed'
+            ? 'completada'
+            : status === 'no_show'
+                ? 'registrada como inasistencia (No-show)'
+                : 'cancelada';
+        setFeedback(`Cita de ${appointment.clientName} ${label}.`);
     }
 
     const appointmentActions = { now, today, onReschedule: handleReschedule, onStatusSaved: handleStatusSaved };

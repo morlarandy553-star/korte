@@ -3,6 +3,7 @@ import { validateShopSlug } from '../utils/shopProfile';
 export const ROUTES = {
   ROOT: '/',
   HOME: '/',
+  LOGIN: '/login',
   INICIO: '/inicio',
   CITAS: '/citas',
   CALENDARIO: '/calendario',

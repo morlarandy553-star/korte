@@ -38,20 +38,32 @@ function ReviewPayment({ payment, cancelledMember, late, onVerify, onReject }) {
     const [receivedAt, setReceivedAt] = useState(null);
     const [exceptionReason, setExceptionReason] = useState('');
     const [result, setResult] = useState(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const submittingRef = useRef(false);
+    const idempotencyKeyRef = useRef(crypto.randomUUID());
     const proof = { proofAttempt: payment.proofHistory?.length ?? 0, proofSubmittedAt: payment.proof.submittedAt };
 
     return (
         <div className="payment-form">
             <div className="payment-actions">
-                <button type="button" className={actionClass} onClick={() => { setAction('verify'); setResult(null); }}>Verificar comprobante</button>
-                <button type="button" className={actionClass} onClick={() => { setAction('reject'); setResult(null); }}>Rechazar comprobante</button>
+                <button type="button" className={actionClass} disabled={isSubmitting} onClick={() => { setAction('verify'); setResult(null); }}>Verificar comprobante</button>
+                <button type="button" className={actionClass} disabled={isSubmitting} onClick={() => { setAction('reject'); setResult(null); }}>Rechazar comprobante</button>
             </div>
             {action && <form className="payment-form" noValidate onSubmit={(event) => {
                 event.preventDefault();
-                const response = action === 'verify'
-                    ? onVerify(payment.id, { ...proof, amountCents: parseAmountCents(amount), confirmedManually: confirmed, confirmCancelledAllocations: reconciled, ...movementTimeInput(receivedAt), exceptionReason })
-                    : onReject(payment.id, { ...proof, reason });
-                setResult(response);
+                if (submittingRef.current) return;
+                submittingRef.current = true;
+                setIsSubmitting(true);
+                try {
+                    const response = action === 'verify'
+                        ? onVerify(payment.id, { ...proof, amountCents: parseAmountCents(amount), confirmedManually: confirmed, confirmCancelledAllocations: reconciled, ...movementTimeInput(receivedAt), exceptionReason, idempotencyKey: idempotencyKeyRef.current })
+                        : onReject(payment.id, { ...proof, reason, idempotencyKey: idempotencyKeyRef.current });
+                    if (response?.ok === true) idempotencyKeyRef.current = crypto.randomUUID();
+                    setResult(response);
+                } finally {
+                    submittingRef.current = false;
+                    setIsSubmitting(false);
+                }
             }}>
                 {action === 'verify' ? <>
                     <label>Importe completo recibido (RD$)<input inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} /></label>
@@ -61,8 +73,8 @@ function ReviewPayment({ payment, cancelledMember, late, onVerify, onReject }) {
                     {late && <label>Motivo de verificación después de la hora de inicio<textarea value={exceptionReason} onChange={(event) => setExceptionReason(event.target.value)} /></label>}
                 </> : <label>Motivo del rechazo<textarea value={reason} onChange={(event) => setReason(event.target.value)} /></label>}
                 <div className="payment-actions">
-                    <button type="submit" className={actionClass}>{action === 'verify' ? 'Registrar verificación simulada' : 'Confirmar rechazo'}</button>
-                    <button type="button" className={actionClass} onClick={() => { setAction(''); setResult(null); }}>Volver</button>
+                    <button type="submit" className={actionClass} disabled={isSubmitting} aria-busy={isSubmitting}>{action === 'verify' ? 'Registrar verificación simulada' : 'Confirmar rechazo'}</button>
+                    <button type="button" className={actionClass} disabled={isSubmitting} onClick={() => { setAction(''); setResult(null); }}>Volver</button>
                 </div>
                 <ResultMessage result={result} />
             </form>}
@@ -75,9 +87,22 @@ function RejectedDecision({ payment, onDecide }) {
     const [reason, setReason] = useState('');
     const [confirmed, setConfirmed] = useState(false);
     const [result, setResult] = useState(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const submittingRef = useRef(false);
+    const idempotencyKeyRef = useRef(crypto.randomUUID());
     return <form className="payment-form" noValidate onSubmit={(event) => {
         event.preventDefault();
-        setResult(onDecide(payment.id, { action, reason, confirmed }));
+        if (submittingRef.current) return;
+        submittingRef.current = true;
+        setIsSubmitting(true);
+        try {
+            const response = onDecide(payment.id, { action, reason, confirmed, idempotencyKey: idempotencyKeyRef.current });
+            if (response?.ok === true) idempotencyKeyRef.current = crypto.randomUUID();
+            setResult(response);
+        } finally {
+            submittingRef.current = false;
+            setIsSubmitting(false);
+        }
     }}>
         <p>El plazo terminó. Decide qué hacer con las citas que siguen retenidas.</p>
         <label>Decisión
@@ -89,7 +114,7 @@ function RejectedDecision({ payment, onDecide }) {
         </label>
         <label>Motivo de la decisión<textarea value={reason} onChange={(event) => setReason(event.target.value)} /></label>
         <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> Confirmo la decisión sobre la reserva.</label>
-        <button type="submit" className={actionClass}>Guardar decisión</button>
+        <button type="submit" className={actionClass} disabled={isSubmitting} aria-busy={isSubmitting}>Guardar decisión</button>
         <ResultMessage result={result} />
     </form>;
 }
@@ -103,6 +128,8 @@ function RefundControls({ paymentId, appointmentId, amountCents, refunds, enable
     const [refundedAt, setRefundedAt] = useState(null);
     const requestId = useRef(null);
     const [result, setResult] = useState(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const submittingRef = useRef(false);
     const pending = refunds.find((refund) => refund.status === REFUND_STATUSES.PENDING);
     const waived = refunds.some((refund) => refund.status === REFUND_STATUSES.WAIVED);
     const balance = amountCents - refunds.reduce((sum, refund) => sum + refund.amountCents, 0);
@@ -116,22 +143,30 @@ function RefundControls({ paymentId, appointmentId, amountCents, refunds, enable
 
     function submit(event) {
         event.preventDefault();
-        requestId.current ??= crypto.randomUUID();
-        const response = pending
-            ? completeBookingRefund(pending.id, { confirmedManually: confirmed, ...movementTimeInput(refundedAt) })
-            : recordBookingRefund(paymentId, appointmentId, {
-                requestId: requestId.current, status, reason,
-                amountCents: status === REFUND_STATUSES.WAIVED ? 0 : parseAmountCents(amount),
-                confirmedManually: confirmed,
-                ...movementTimeInput(refundedAt),
-            });
-        setResult(response);
-        if (response.ok) {
-            setAmount('');
-            setReason('');
-            setConfirmed(false);
-            setRefundedAt(null);
-            setStatus(REFUND_STATUSES.PENDING);
+        if (submittingRef.current) return;
+        submittingRef.current = true;
+        setIsSubmitting(true);
+        try {
+            requestId.current ??= crypto.randomUUID();
+            const response = pending
+                ? completeBookingRefund(pending.id, { confirmedManually: confirmed, ...movementTimeInput(refundedAt), idempotencyKey: requestId.current })
+                : recordBookingRefund(paymentId, appointmentId, {
+                    requestId: requestId.current, status, reason,
+                    amountCents: status === REFUND_STATUSES.WAIVED ? 0 : parseAmountCents(amount),
+                    confirmedManually: confirmed,
+                    ...movementTimeInput(refundedAt),
+                });
+            setResult(response);
+            if (response.ok) {
+                setAmount('');
+                setReason('');
+                setConfirmed(false);
+                setRefundedAt(null);
+                setStatus(REFUND_STATUSES.PENDING);
+            }
+        } finally {
+            submittingRef.current = false;
+            setIsSubmitting(false);
         }
     }
 
@@ -156,7 +191,7 @@ function RefundControls({ paymentId, appointmentId, amountCents, refunds, enable
             </>}
             {needsConfirmation && <label><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} /> Confirmo que realicé manualmente la devolución de {pending ? money(pending.amountCents) : 'este importe'}.</label>}
             {needsConfirmation && <MovementTimeFields refund value={refundedAt} onChange={setRefundedAt} />}
-            <button type="submit" className={actionClass}>{pending ? 'Registrar devolución manual' : 'Guardar decisión de devolución'}</button>
+            <button type="submit" className={actionClass} disabled={isSubmitting} aria-busy={isSubmitting}>{pending ? 'Registrar devolución manual' : 'Guardar decisión de devolución'}</button>
         </form>}
         <ResultMessage result={result} />
     </div>;

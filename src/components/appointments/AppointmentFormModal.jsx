@@ -4,6 +4,8 @@ import { cleanPersonName, findClientsByPhone, findUniqueRecordById, personNameKe
 import './AppointmentFormModal.css';
 import { useAppointmentService } from '../../hooks/useAppointmentService';
 import { useBusinessClock } from '../../hooks/useBusinessClock';
+import { BOOKING_CHANNELS } from '../../utils/availability';
+import { hasAppointmentStarted } from '../../utils/appointmentHistory';
 import { getTodayISO, isValidISODate } from '../../utils/businessTime';
 import { SERVICE_TERMS_CHANGED_MESSAGE, SERVICE_UNAVAILABLE_MESSAGE } from '../../utils/appointmentService';
 
@@ -16,6 +18,13 @@ function formatPriceRD(amount) {
         minimumFractionDigits: hasDecimals ? 2 : 0,
         maximumFractionDigits: 2,
     }).format(amount);
+}
+
+function createIdempotencyKey() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function parseStrictNonNegativeNumber(value) {
@@ -60,6 +69,10 @@ export function AppointmentFormModal({
     const [errors, setErrors] = useState({});
     const [touched, setTouched] = useState({});
     const [slotUnlocked, setSlotUnlocked] = useState(false);
+    const [isWalkIn, setIsWalkIn] = useState(Boolean(initialData?.isWalkIn || initialData?.source === 'walk_in'));
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const submittingRef = useRef(false);
+    const idempotencyKeyRef = useRef(null);
 
     const initialAppointmentId = initialData?.id ?? null;
     const initialClientName = initialData?.clientName ?? '';
@@ -69,6 +82,7 @@ export function AppointmentFormModal({
     const initialDate = initialData?.date ?? '';
     const initialStartTime = initialData?.startTime ?? '';
     const initialNotes = initialData?.notes ?? '';
+    const initialIsWalkIn = Boolean(initialData?.isWalkIn || initialData?.source === 'walk_in');
 
     const resetKey = isOpen
         ? JSON.stringify([
@@ -81,11 +95,12 @@ export function AppointmentFormModal({
               initialDate,
               initialStartTime,
               initialNotes,
+              initialIsWalkIn,
           ])
         : 'closed';
 
     const [prevResetKey, setPrevResetKey] = useState(resetKey);
-    const slotLocked = lockSlot && !slotUnlocked;
+    const slotLocked = lockSlot && !slotUnlocked && !isWalkIn;
     const block = slotLocked ? blockSlots : null;
     const slotServices = block ? block.find((row) => row.time === startTime)?.compatibleServices ?? [] : services;
     const offeredServices = (slotLocked ? slotServices : activeServices).filter((service) =>
@@ -109,8 +124,15 @@ export function AppointmentFormModal({
             setErrors({});
             setTouched({});
             setSlotUnlocked(false);
+            setIsWalkIn(initialIsWalkIn);
+            setIsSubmitting(false);
         }
     }
+
+    useEffect(() => {
+        submittingRef.current = false;
+        idempotencyKeyRef.current = null;
+    }, [resetKey]);
 
     const dialogRef = useRef(null);
     const nameInputRef = useRef(null);
@@ -184,16 +206,31 @@ export function AppointmentFormModal({
         historicalDuration !== null;
 
     const currentTerms = selection.current;
-    const selectedService = currentTerms && offeredServices.find((service) => service.id === currentTerms.serviceId);
+    const selectedIds = Array.isArray(selection.selectedIds)
+        ? selection.selectedIds
+        : currentTerms?.serviceId
+            ? [currentTerms.serviceId]
+            : [];
+    const primaryServiceId = selectedIds[0] ?? '';
+    const selectedService = currentTerms && offeredServices.find((service) => service.id === primaryServiceId);
+    const extraServiceCandidates = !isRescheduling && primaryServiceId
+        ? activeServices.filter((service) => service.id !== primaryServiceId)
+        : [];
     const resolvedPrice = isRescheduling ? historicalPrice : currentTerms?.price ?? null;
     const resolvedDuration = isRescheduling ? historicalDuration : currentTerms?.durationMinutes ?? null;
-    const matches = isRescheduling ? [] : findClientsByPhone(clients, clientPhone);
+    const phoneOptional = isRescheduling ? initialIsWalkIn : isWalkIn;
+    const canEditNameInReschedule = isRescheduling && initialData?.clientId === null;
+    const matches = isRescheduling || (isWalkIn && !clientPhone.trim()) ? [] : findClientsByPhone(clients, clientPhone);
     const selectedClient = findUniqueRecordById(clients, clientChoice?.clientId);
     const possibleDuplicate = !selectedClient && matches.some((client) => personNameKey(client.name) === personNameKey(clientName));
-    const checked = validateClientDetails({ name: selectedClient?.name ?? clientName, phone: clientPhone, contactName });
+    const checked = validateClientDetails(
+        { name: selectedClient?.name ?? clientName, phone: clientPhone, contactName },
+        { phoneOptional },
+    );
+    const nameChanged = clientName !== initialClientName;
     const phoneChanged = clientPhone !== initialClientPhone;
     const contactChanged = contactName !== initialContactName;
-    const clientNameError = !isRescheduling && checked.errors.name;
+    const clientNameError = (!isRescheduling || (canEditNameInReschedule && nameChanged)) && checked.errors.name;
     const clientPhoneError = (!isRescheduling || phoneChanged) && checked.errors.phone;
     const contactNameError = (!isRescheduling || contactChanged) && checked.errors.contactName;
     const needsClientChoice = !isRescheduling && !selectedClient &&
@@ -207,12 +244,26 @@ export function AppointmentFormModal({
         : catalogError;
     const dateError = !isValidISODate(date) ? 'Selecciona una fecha válida para la cita.' : '';
     const canCheckSlots = !dateError && (isRescheduling ? hasValidHistoricalSnapshot : selectedService);
+    const activeCreateChannel = isWalkIn ? BOOKING_CHANNELS.WALK_IN : BOOKING_CHANNELS.PANEL;
     const availability = canCheckSlots
-        ? getSlotsForDate(date, resolvedDuration, isRescheduling ? initialAppointmentId : null, now)
+        ? isRescheduling
+            ? getSlotsForDate(date, resolvedDuration, initialAppointmentId, now)
+            : getSlotsForDate(date, resolvedDuration, null, now, activeCreateChannel)
         : null;
-    const slots = availability?.slots ?? [];
+    const rawSlots = availability?.slots ?? [];
+    const keepsStartedOriginalSlot = Boolean(
+        isRescheduling &&
+        date === initialDate &&
+        initialStartTime &&
+        startTime === initialStartTime &&
+        hasAppointmentStarted(initialData, now)
+    );
+    const slots = keepsStartedOriginalSlot && !rawSlots.includes(initialStartTime)
+        ? [initialStartTime, ...rawSlots]
+        : rawSlots;
     const effectiveStartTime = slots.includes(startTime) ? startTime : '';
-    const slotMessage = errors.slot || (block && !slotServices.length && 'La hora seleccionada ya no está disponible.') || availability?.reason ||
+    const slotMessage = errors.slot || (block && !slotServices.length && 'La hora seleccionada ya no está disponible.') ||
+        (!keepsStartedOriginalSlot && availability?.reason) ||
         (availability && startTime && !effectiveStartTime ? 'La hora seleccionada ya no está disponible.' : '');
     const canSave = !clientNameError && !clientPhoneError && !contactNameError && !needsClientChoice &&
         !serviceError && !dateError && Boolean(effectiveStartTime) && !errors.slot;
@@ -239,8 +290,23 @@ export function AppointmentFormModal({
     }
 
     function chooseService(serviceId) {
-        if (!slotLocked && serviceId !== currentTerms?.serviceId) setStartTime('');
+        if (!slotLocked && serviceId !== primaryServiceId) setStartTime('');
         selection.selectService(serviceId);
+        setErrors({});
+    }
+
+    function toggleExtraService(serviceId) {
+        if (!slotLocked) setStartTime('');
+        selection.toggleService(serviceId);
+        setErrors({});
+    }
+
+    function acceptUpdatedServiceTerms() {
+        if (typeof selection.acceptCurrentTerms === 'function') {
+            selection.acceptCurrentTerms();
+        } else if (primaryServiceId) {
+            selection.selectService(primaryServiceId);
+        }
         setErrors({});
     }
 
@@ -250,27 +316,32 @@ export function AppointmentFormModal({
         setErrors({});
     }
 
-    function handleSubmit(event) {
-        event.preventDefault();
-        if (!canSave) return;
+    function handleToggleWalkIn(nextWalkIn) {
+        setIsWalkIn(nextWalkIn);
+        setErrors({});
+        if (nextWalkIn) {
+            setSlotUnlocked(true);
+            if (resolvedDuration && isValidISODate(date)) {
+                const walkInSlots = getSlotsForDate(date, resolvedDuration, null, now, BOOKING_CHANNELS.WALK_IN)?.slots ?? [];
+                if (walkInSlots.length > 0 && !walkInSlots.includes(startTime)) {
+                    setStartTime(walkInSlots[0]);
+                }
+            }
+        } else if (startTime) {
+            const panelSlots = resolvedDuration && isValidISODate(date)
+                ? (getSlotsForDate(date, resolvedDuration, null, now, BOOKING_CHANNELS.PANEL)?.slots ?? [])
+                : [];
+            if (!panelSlots.includes(startTime)) {
+                setStartTime('');
+            }
+        }
+    }
 
-        const serviceTerms = isRescheduling ? {
-            serviceId: historicalServiceId,
-            serviceName: historicalServiceName,
-            price: historicalPrice,
-            durationMinutes: historicalDuration,
-        } : selection.accepted;
-        const result = onSave({
-            clientName: isRescheduling ? initialClientName : checked.client.name,
-            clientPhone: isRescheduling && !phoneChanged ? initialData?.clientPhone : checked.client.phone,
-            ...((isRescheduling ? contactChanged : checked.client.contactName) ? { contactName: cleanPersonName(contactName) } : {}),
-            ...(!isRescheduling && clientChoice),
-            ...serviceTerms,
-            date,
-            startTime: effectiveStartTime,
-            status: 'confirmed',
-            notes: notes.trim(),
-        });
+    function applySaveResult(result) {
+        if (result?.ok === true) {
+            idempotencyKeyRef.current = createIdempotencyKey();
+            return;
+        }
         if (result?.ok === false) {
             if (result.code === 'SERVICE_UNAVAILABLE') {
                 selection.clearUnavailable();
@@ -284,6 +355,61 @@ export function AppointmentFormModal({
                 setErrors({ submit: result.error || 'No se pudo guardar la cita.' });
             }
         }
+    }
+
+    function handleSubmit(event) {
+        event.preventDefault();
+        if (!canSave || submittingRef.current) return;
+
+        const rawAccepted = isRescheduling ? {
+            serviceId: historicalServiceId,
+            serviceName: historicalServiceName,
+            price: historicalPrice,
+            durationMinutes: historicalDuration,
+        } : selection.accepted;
+        const { serviceIds: acceptedServiceIds, ...serviceTerms } = rawAccepted || {};
+
+        idempotencyKeyRef.current ??= createIdempotencyKey();
+        const payload = {
+            clientName: isRescheduling && !canEditNameInReschedule ? initialClientName : checked.client.name,
+            clientPhone: isRescheduling && !phoneChanged ? initialData?.clientPhone : checked.client.phone,
+            ...((isRescheduling ? contactChanged : checked.client.contactName) ? { contactName: cleanPersonName(contactName) } : {}),
+            ...(!isRescheduling && clientChoice),
+            ...(!isRescheduling && isWalkIn ? { channel: BOOKING_CHANNELS.WALK_IN } : {}),
+            ...(Array.isArray(acceptedServiceIds) && acceptedServiceIds.length > 1 ? { serviceIds: acceptedServiceIds } : {}),
+            ...serviceTerms,
+            date,
+            startTime: effectiveStartTime,
+            status: 'confirmed',
+            notes: notes.trim(),
+            idempotencyKey: idempotencyKeyRef.current,
+        };
+
+        submittingRef.current = true;
+        setIsSubmitting(true);
+
+        let pending;
+        try {
+            pending = onSave(payload);
+        } catch (err) {
+            submittingRef.current = false;
+            setIsSubmitting(false);
+            throw err;
+        }
+
+        if (pending && typeof pending.then === 'function') {
+            pending
+                .then((res) => applySaveResult(res))
+                .finally(() => {
+                    submittingRef.current = false;
+                    setIsSubmitting(false);
+                });
+            return;
+        }
+
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        applySaveResult(pending);
     }
 
     return (
@@ -324,6 +450,21 @@ export function AppointmentFormModal({
                 </div>
 
                 <form className="appointment-modal__form" onSubmit={handleSubmit} noValidate>
+                    {!isRescheduling && (
+                        <label className="appointment-walkin-toggle" htmlFor="appt-walk-in">
+                            <input
+                                id="appt-walk-in"
+                                type="checkbox"
+                                checked={isWalkIn}
+                                onChange={(event) => handleToggleWalkIn(event.target.checked)}
+                            />
+                            <span className="appointment-walkin-toggle__copy">
+                                <strong>Cliente presencial / Walk-in</strong>
+                                <small>Permite iniciar en cualquier minuto libre y hace opcional el teléfono.</small>
+                            </span>
+                        </label>
+                    )}
+
                     <div className="appointment-modal__row">
                         <div className="appointment-field">
                             <label htmlFor="appt-client-name" className="appointment-field__label">
@@ -336,7 +477,7 @@ export function AppointmentFormModal({
                                 className="appointment-field__input"
                                 placeholder="Ej. Carlos Pérez"
                                 value={selectedClient?.name ?? clientName}
-                                readOnly={isRescheduling || Boolean(selectedClient)}
+                                readOnly={(isRescheduling && !canEditNameInReschedule) || Boolean(selectedClient)}
                                 aria-required="true"
                                 aria-invalid={Boolean(visibleNameError)}
                                 aria-describedby={visibleNameError ? 'appt-client-name-error' : undefined}
@@ -359,7 +500,7 @@ export function AppointmentFormModal({
 
                         <div className="appointment-field">
                             <label htmlFor="appt-client-phone" className="appointment-field__label">
-                                WhatsApp / Teléfono de contacto *
+                                {phoneOptional ? 'WhatsApp / Teléfono de contacto (opcional)' : 'WhatsApp / Teléfono de contacto *'}
                             </label>
                             <input
                                 id="appt-client-phone"
@@ -367,7 +508,7 @@ export function AppointmentFormModal({
                                 className="appointment-field__input"
                                 placeholder="Ej. 8095550142 o +18095550142"
                                 value={clientPhone}
-                                aria-required="true"
+                                aria-required={!phoneOptional}
                                 aria-invalid={Boolean(visiblePhoneError)}
                                 aria-describedby={visiblePhoneError ? 'appt-client-phone-error' : undefined}
                                 onBlur={() => markTouched('phone')}
@@ -460,13 +601,40 @@ export function AppointmentFormModal({
                                 ))}
                             </select>
                         )}
+                        {!isRescheduling && extraServiceCandidates.length > 0 && (
+                            <div
+                                className="appointment-extra-services"
+                                role="group"
+                                aria-label="Servicios adicionales para combinar"
+                            >
+                                <span className="appointment-extra-services__title">
+                                    Combinar servicios adicionales (opcional)
+                                </span>
+                                {extraServiceCandidates.map((srv) => {
+                                    const checkedExtra = selectedIds.includes(srv.id);
+                                    return (
+                                        <label key={srv.id} className="appointment-extra-services__item">
+                                            <input
+                                                type="checkbox"
+                                                data-extra-service-id={srv.id}
+                                                checked={checkedExtra}
+                                                onChange={() => toggleExtraService(srv.id)}
+                                            />
+                                            <span>
+                                                {srv.name} — +{formatPriceRD(srv.price)} (+{srv.durationMinutes} min)
+                                            </span>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        )}
                         {serviceError && (
                             <span id="appt-service-error" className="appointment-field__error" role="alert">{serviceError}</span>
                         )}
                         {(isRescheduling || currentTerms) && (
-                            <span className="appointment-field__hint">
+                            <span className="appointment-field__hint" data-testid="appt-accumulated-summary">
                                 {isRescheduling ? 'Tarifa histórica:' : `${currentTerms.serviceName}:`}{' '}
-                                <strong>{formatPriceRD(resolvedPrice)}</strong> · Duración:{' '}
+                                <strong>{formatPriceRD(resolvedPrice)}</strong> · Duración total:{' '}
                                 <strong>
                                     {resolvedDuration !== null
                                         ? `${resolvedDuration} min`
@@ -479,7 +647,7 @@ export function AppointmentFormModal({
                         )}
                         {selection.needsReview && (
                             <button type="button" className="appointment-modal__btn appointment-modal__btn--secondary"
-                                onClick={() => chooseService(currentTerms.serviceId)}>
+                                onClick={acceptUpdatedServiceTerms}>
                                 Aceptar condiciones actualizadas
                             </button>
                         )}
@@ -521,7 +689,22 @@ export function AppointmentFormModal({
                             <label htmlFor="appt-start-time" className="appointment-field__label">
                                 Hora de inicio *
                             </label>
-                            {slotLocked && !block ? (
+                            {isWalkIn ? (
+                                <input
+                                    id="appt-start-time"
+                                    type="time"
+                                    step="60"
+                                    className="appointment-field__input"
+                                    value={startTime}
+                                    aria-required="true"
+                                    aria-invalid={Boolean(slotMessage)}
+                                    aria-describedby={slotMessage ? 'appt-start-time-error' : undefined}
+                                    onChange={(event) => {
+                                        setStartTime(event.target.value);
+                                        setErrors({});
+                                    }}
+                                />
+                            ) : slotLocked && !block ? (
                                 <input id="appt-start-time" className="appointment-field__input" value={startTime}
                                     readOnly aria-invalid={Boolean(slotMessage)}
                                     aria-describedby={slotMessage ? 'appt-start-time-error' : undefined} />
@@ -539,6 +722,21 @@ export function AppointmentFormModal({
                                         <option key={slot} value={slot}>{formatSlot(slot)}</option>
                                     ))}
                                 </select>
+                            )}
+                            {isWalkIn && slots.length > 0 && !effectiveStartTime && (
+                                <span className="appointment-field__hint">
+                                    Próximo minuto libre sugerido:{' '}
+                                    <button
+                                        type="button"
+                                        className="appointment-modal__btn appointment-modal__btn--secondary"
+                                        onClick={() => {
+                                            setStartTime(slots[0]);
+                                            setErrors({});
+                                        }}
+                                    >
+                                        Usar {formatSlot(slots[0])}
+                                    </button>
+                                </span>
                             )}
                             {slotMessage && (
                                 <span
@@ -585,10 +783,11 @@ export function AppointmentFormModal({
                         </button>
                         <button
                             type="submit"
-                            disabled={!canSave}
+                            disabled={!canSave || isSubmitting}
+                            aria-busy={isSubmitting}
                             className="appointment-modal__btn appointment-modal__btn--primary"
                         >
-                            {isRescheduling ? 'Guardar cambios' : 'Agendar cita'}
+                            {isSubmitting ? 'Guardando…' : isRescheduling ? 'Guardar cambios' : 'Agendar cita'}
                         </button>
                     </div>
                 </form>

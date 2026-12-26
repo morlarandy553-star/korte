@@ -13,7 +13,8 @@
     border-color: var(--color-accent);
 }
 
-.appointment-card--cancelled {
+.appointment-card--cancelled,
+.appointment-card--no-show {
     opacity: 0.68;
 }
 
@@ -98,6 +99,12 @@
     border-color: var(--color-error);
     background-color: var(--color-error-bg);
     color: var(--color-error);
+}
+
+.appointment-card__status--no-show {
+    border-color: var(--color-warning, #b26a00);
+    background-color: var(--color-warning-bg, rgba(178, 106, 0, 0.14));
+    color: var(--color-warning, #b26a00);
 }
 
 .appointment-card__body {

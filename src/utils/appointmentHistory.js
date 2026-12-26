@@ -2,7 +2,7 @@ import { getAppointmentInterval, isValidISODate, isValidTime24 } from './availab
 import { compareBusinessTime, getBusinessTime } from './businessTime';
 import { buildLegacyClientLookup } from './clientIdentity';
 
-export const APPOINTMENT_STATUSES = new Set(['confirmed', 'completed', 'cancelled', 'held']);
+export const APPOINTMENT_STATUSES = new Set(['confirmed', 'completed', 'cancelled', 'held', 'no_show']);
 export const CLIENT_REFERENCE_ISSUE = 'La referencia al cliente es inválida o ambigua.';
 const UNKNOWN_HISTORY = 'No es posible verificar la disponibilidad porque hay citas sin una fecha fiable.';
 
@@ -108,7 +108,7 @@ export function inspectAppointmentHistory(rawAppointments, clients, { migrateCli
             originals.set(appointment, raw);
             issues.push(entry);
         }
-        if (appointment.status !== 'cancelled') {
+        if (appointment.status !== 'cancelled' && appointment.status !== 'no_show') {
             if (!date) unknownAvailability = true;
             else if (!interval) unverifiedDates.add(date);
             else blockingAppointments.push({

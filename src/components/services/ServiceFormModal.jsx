@@ -21,6 +21,8 @@ export function ServiceFormModal({
     );
     const [isActive, setIsActive] = useState(initialService?.isActive ?? true);
     const [errors, setErrors] = useState({});
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const submittingRef = useRef(false);
 
     const modalRef = useRef(null);
     const nameInputRef = useRef(null);
@@ -79,6 +81,7 @@ export function ServiceFormModal({
 
     function handleSubmit(event) {
         event.preventDefault();
+        if (submittingRef.current) return;
         const validation = validateServiceDetails(
             { name, description, price, durationMinutes, isActive },
             existingServices,
@@ -87,9 +90,16 @@ export function ServiceFormModal({
         setErrors(validation.errors);
         if (!validation.valid) return;
 
-        const result = onSave(validation.service);
-        if (result?.ok === false) {
-            setErrors(result.errors || { submit: result.error || 'No se pudo guardar el servicio.' });
+        submittingRef.current = true;
+        setIsSubmitting(true);
+        try {
+            const result = onSave(validation.service);
+            if (result?.ok === false) {
+                setErrors(result.errors || { submit: result.error || 'No se pudo guardar el servicio.' });
+            }
+        } finally {
+            submittingRef.current = false;
+            setIsSubmitting(false);
         }
     }
 
@@ -295,6 +305,8 @@ export function ServiceFormModal({
                         </button>
                         <button
                             type="submit"
+                            disabled={isSubmitting}
+                            aria-busy={isSubmitting}
                             className="service-modal__btn service-modal__btn--primary"
                         >
                             {initialService ? 'Guardar cambios' : 'Crear servicio'}

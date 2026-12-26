@@ -1894,4 +1894,176 @@ describe('availability utilities', () => {
             expect(JSON.stringify(day)).toBe(snapshot);
         });
     });
+
+    describe('Fase 2: canales internos, walk-ins e inasistencias (no_show)', () => {
+        const week = [
+            ['monday', 'Lunes', true], ['tuesday', 'Martes', true], ['wednesday', 'Miércoles', true],
+            ['thursday', 'Jueves', true], ['friday', 'Viernes', true], ['saturday', 'Sábado', true], ['sunday', 'Domingo', false],
+        ].map(([key, label, isOpen]) => ({
+            key,
+            label,
+            isOpen,
+            openTime: isOpen ? '09:00' : '',
+            closeTime: isOpen ? '18:00' : '',
+            breaks: isOpen ? [{ id: `${key}-b1`, startTime: '12:30', endTime: '13:30', label: '' }] : [],
+        }));
+
+        it('omite isEmergencyPaused y fija minLeadMinutes en 0 para canales internos (panel, calendar, walk_in)', () => {
+            const now = new Date('2027-01-04T10:05:00-04:00');
+            const rules = { isEmergencyPaused: true, emergencyNote: 'Lleno de presenciales', minLeadMinutes: 60 };
+
+            expect(
+                validateAppointmentSlot({
+                    dateISO: '2027-01-04',
+                    startTime: '10:30',
+                    durationMinutes: 30,
+                    schedule: week,
+                    rules,
+                    appointments: [],
+                    now,
+                    channel: 'public',
+                }).valid
+            ).toBe(false);
+
+            for (const channel of ['panel', 'calendar', 'walk_in']) {
+                expect(
+                    validateAppointmentSlot({
+                        dateISO: '2027-01-04',
+                        startTime: '10:30',
+                        durationMinutes: 30,
+                        schedule: week,
+                        rules,
+                        appointments: [],
+                        now,
+                        channel,
+                    }).valid
+                ).toBe(true);
+            }
+        });
+
+        it('permite cualquier minuto libre en walk_in y exige cuadrícula :00/:30 en public, panel y calendar', () => {
+            const now = new Date('2027-01-04T10:07:25-04:00');
+            const rules = { isEmergencyPaused: false, minLeadMinutes: 30 };
+
+            for (const channel of ['public', 'panel', 'calendar']) {
+                expect(
+                    validateAppointmentSlot({
+                        dateISO: '2027-01-04',
+                        startTime: '10:07',
+                        durationMinutes: 30,
+                        schedule: week,
+                        rules,
+                        appointments: [],
+                        now,
+                        channel,
+                    }).valid
+                ).toBe(false);
+            }
+
+            expect(
+                validateAppointmentSlot({
+                    dateISO: '2027-01-04',
+                    startTime: '10:07',
+                    durationMinutes: 30,
+                    schedule: week,
+                    rules,
+                    appointments: [],
+                    now,
+                    channel: 'walk_in',
+                }).valid
+            ).toBe(true);
+
+            const walkInSlots = getAvailableSlots({
+                dateISO: '2027-01-04',
+                durationMinutes: 30,
+                schedule: week,
+                rules,
+                appointments: [],
+                now,
+                channel: 'walk_in',
+            });
+            expect(walkInSlots.slots[0]).toBe('10:07');
+            expect(walkInSlots.slots).toContain('10:13');
+        });
+
+        it('libera el horario cuando una cita pasa a no_show', () => {
+            const now = new Date('2027-01-04T10:10:00-04:00');
+            const noShowAppt = {
+                id: 'appt-ns',
+                date: '2027-01-04',
+                startTime: '10:00',
+                durationMinutes: 45,
+                status: 'no_show',
+            };
+
+            expect(
+                validateAppointmentSlot({
+                    dateISO: '2027-01-04',
+                    startTime: '10:10',
+                    durationMinutes: 30,
+                    schedule: week,
+                    rules: { minLeadMinutes: 0 },
+                    appointments: [noShowAppt],
+                    now,
+                    channel: 'walk_in',
+                }).valid
+            ).toBe(true);
+        });
+
+        it('Fase 3: respeta rules.bufferMinutes configurable (0-60 min) bloqueando el margen de limpieza entre citas', () => {
+            const now = new Date('2027-01-04T08:00:00-04:00');
+            const existing = {
+                id: 'appt-10',
+                date: '2027-01-04',
+                startTime: '10:00',
+                durationMinutes: 30,
+                bufferMinutes: 10,
+                status: 'confirmed',
+            };
+            const rulesWithBuffer = { minLeadMinutes: 0, bufferMinutes: 10 };
+
+            // 10:00 + 30 min servicio + 10 min limpieza = effectiveEndsAt 10:40 -> bloquea 10:30 y 09:30 (09:30-10:00 choca con margen previo)
+            const slots = getAvailableSlots({
+                dateISO: '2027-01-04',
+                durationMinutes: 30,
+                schedule: week,
+                rules: rulesWithBuffer,
+                appointments: [existing],
+                now,
+            }).slots;
+
+            expect(slots).toContain('09:00');
+            expect(slots).not.toContain('09:30');
+            expect(slots).not.toContain('10:00');
+            expect(slots).not.toContain('10:30');
+            expect(slots).toContain('11:00');
+
+            // Para un walk-in, 10:39 sigue en limpieza y 10:40 ya queda libre
+            expect(
+                validateAppointmentSlot({
+                    dateISO: '2027-01-04',
+                    startTime: '10:39',
+                    durationMinutes: 20,
+                    schedule: week,
+                    rules: rulesWithBuffer,
+                    appointments: [existing],
+                    now: new Date('2027-01-04T10:35:00-04:00'),
+                    channel: 'walk_in',
+                })
+            ).toMatchObject({ valid: false });
+
+            expect(
+                validateAppointmentSlot({
+                    dateISO: '2027-01-04',
+                    startTime: '10:40',
+                    durationMinutes: 20,
+                    schedule: week,
+                    rules: rulesWithBuffer,
+                    appointments: [existing],
+                    now: new Date('2027-01-04T10:35:00-04:00'),
+                    channel: 'walk_in',
+                }).valid
+            ).toBe(true);
+        });
+    });
 });

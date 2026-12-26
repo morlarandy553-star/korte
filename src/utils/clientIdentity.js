@@ -79,17 +79,21 @@ export function validateContactName(value) {
         : '';
 }
 
-export function validateClientDetails({ name, phone, contactName }) {
+export function validateClientDetails({ name, phone, contactName }, { phoneOptional = false } = {}) {
+    const rawPhone = typeof phone === 'string' ? phone.trim() : '';
+    const allowEmptyPhone = Boolean(phoneOptional && rawPhone === '');
     const client = {
         name: cleanPersonName(name),
-        phone: normalizePhoneToE164(phone),
+        phone: allowEmptyPhone ? '' : normalizePhoneToE164(phone),
         contactName: cleanPersonName(contactName),
     };
     const errors = {};
     if (client.name.length < 2 || !/\p{L}/u.test(client.name)) {
         errors.name = 'Escribe el nombre de quien recibe el servicio (mínimo 2 caracteres).';
     }
-    if (!client.phone) errors.phone = validatePhoneInput(phone) || 'Ingresa un teléfono de contacto válido.';
+    if (!allowEmptyPhone && !client.phone) {
+        errors.phone = validatePhoneInput(phone) || 'Ingresa un teléfono de contacto válido.';
+    }
     const contactError = validateContactName(client.contactName);
     if (contactError) errors.contactName = contactError;
     return { client, errors, valid: Object.keys(errors).length === 0 };

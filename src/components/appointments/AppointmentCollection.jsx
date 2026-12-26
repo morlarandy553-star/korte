@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useKorte } from '../../context/useKorte';
 import { BOOKING_PAYMENT_METHODS, bookingPaymentAmounts, effectivePaymentMethod, formatCents, paymentTermsKey, PAYMENT_STATUSES, snapshotAccount } from '../../utils/bookingPayment';
 import { hasAppointmentStarted } from '../../utils/appointmentHistory';
@@ -8,6 +8,13 @@ import { PAYMENT_MODES } from '../../utils/paymentSettings';
 import { MovementTimeFields } from './MovementTimeFields';
 
 const { IN_PERSON, TRANSFER } = BOOKING_PAYMENT_METHODS;
+
+function createIdempotencyKey() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID();
+    }
+    return `collect-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function AppointmentCollection({ appointment, entry, now, buttonClass, onSaved, disabled }) {
     const { appointments, paymentSettings, collectAppointmentPayment, switchTransferToCash } = useKorte();
@@ -23,6 +30,9 @@ export function AppointmentCollection({ appointment, entry, now, buttonClass, on
     const [exceptionReason, setExceptionReason] = useState('');
     const [switching, setSwitching] = useState(false);
     const [result, setResult] = useState(null);
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const submittingRef = useRef(false);
+    const idempotencyKeyRef = useRef(null);
 
     if (!collectAppointmentPayment || !['confirmed', 'completed'].includes(appointment.status) ||
         payment?.status === PAYMENT_STATUSES.VERIFIED || (appointment.paymentId && !entry) ||
@@ -44,17 +54,10 @@ export function AppointmentCollection({ appointment, entry, now, buttonClass, on
     const canSwitch = payment?.policy?.mode === PAYMENT_MODES.OPTIONAL_TRANSFER && method === TRANSFER &&
         [PAYMENT_STATUSES.PENDING_PAYMENT, PAYMENT_STATUSES.REJECTED].includes(payment.status);
 
-    function submit(event) {
-        event.preventDefault();
-        const response = switching ? switchTransferToCash(payment.id, { reconciled }) :
-            collectAppointmentPayment(appointment.id, {
-                method, accountId: accountSnapshot?.id, accountSnapshot, amountCents: parseAmountCents(amount), ...movementTimeInput(receivedAt),
-                proofSubmittedAt: payment?.proof?.submittedAt, proofAttempt: payment?.proofHistory?.length ?? 0,
-                confirmedManually: confirmed, confirmCancelledAllocations: reconciled, exceptionReason,
-                complete: canComplete && complete,
-            });
+    function applyResponse(response) {
         setResult(response);
-        if (response.ok) {
+        if (response?.ok === true) {
+            idempotencyKeyRef.current = createIdempotencyKey();
             if (!switching) onSaved?.(canComplete && complete);
             setOpen(false);
             setSwitching(false);
@@ -62,11 +65,59 @@ export function AppointmentCollection({ appointment, entry, now, buttonClass, on
         }
     }
 
+    function submit(event) {
+        event.preventDefault();
+        if (submittingRef.current || disabled) return;
+
+        submittingRef.current = true;
+        setIsSubmitting(true);
+
+        idempotencyKeyRef.current ??= createIdempotencyKey();
+        const currentKey = idempotencyKeyRef.current;
+        let pending;
+        try {
+            pending = switching
+                ? switchTransferToCash(payment.id, { reconciled, idempotencyKey: currentKey })
+                : collectAppointmentPayment(appointment.id, {
+                    method,
+                    accountId: accountSnapshot?.id,
+                    accountSnapshot,
+                    amountCents: parseAmountCents(amount),
+                    ...movementTimeInput(receivedAt),
+                    proofSubmittedAt: payment?.proof?.submittedAt,
+                    proofAttempt: payment?.proofHistory?.length ?? 0,
+                    confirmedManually: confirmed,
+                    confirmCancelledAllocations: reconciled,
+                    exceptionReason,
+                    complete: canComplete && complete,
+                    idempotencyKey: currentKey,
+                });
+        } catch (err) {
+            submittingRef.current = false;
+            setIsSubmitting(false);
+            throw err;
+        }
+
+        if (pending && typeof pending.then === 'function') {
+            pending
+                .then((res) => applyResponse(res))
+                .finally(() => {
+                    submittingRef.current = false;
+                    setIsSubmitting(false);
+                });
+            return;
+        }
+
+        submittingRef.current = false;
+        setIsSubmitting(false);
+        applyResponse(pending);
+    }
+
     return <>
-        <button type="button" className={buttonClass} disabled={disabled} onClick={() => {
+        <button type="button" className={buttonClass} disabled={disabled || isSubmitting} onClick={() => {
             setOpen(!open); setSwitching(false); setResult(null);
         }}>Registrar cobro{group ? ' familiar' : ''}</button>
-        {canSwitch && <button type="button" className={buttonClass} disabled={disabled} onClick={() => {
+        {canSwitch && <button type="button" className={buttonClass} disabled={disabled || isSubmitting} onClick={() => {
             setOpen(true); setSwitching(true); setResult(null); setReconciled(false);
         }}>Cambiar a efectivo</button>}
         {open && !disabled && <form className="payment-form" noValidate onSubmit={submit} aria-label={switching ? 'Cambiar a efectivo' : 'Registrar cobro'}>
@@ -100,7 +151,9 @@ export function AppointmentCollection({ appointment, entry, now, buttonClass, on
                 {late && <label>Motivo de verificación después de la hora de inicio<textarea value={exceptionReason} onChange={(event) => setExceptionReason(event.target.value)} /></label>}
                 {canComplete && <label><input type="checkbox" checked={complete} onChange={(event) => setComplete(event.target.checked)} /> Completar esta cita y guardar el cobro en la misma operación.</label>}
             </>}
-            <button type="submit" className={buttonClass}>{switching ? 'Confirmar cambio a efectivo' : 'Guardar cobro'}</button>
+            <button type="submit" className={buttonClass} disabled={isSubmitting} aria-busy={isSubmitting}>
+                {isSubmitting ? 'Guardando…' : switching ? 'Confirmar cambio a efectivo' : 'Guardar cobro'}
+            </button>
             {result?.error && <p role="alert">{result.error}</p>}
         </form>}
         {!open && result?.ok && <span role="status">{switching ? 'Cambio registrado.' : 'Registro guardado.'}</span>}

@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+import { RequireAuth } from './components/auth/RequireAuth';
 import { ROUTES } from './constants/routes';
 import { KorteProvider } from './context/KorteContext';
 import { MainLayout } from './layouts/MainLayout';
@@ -11,6 +12,7 @@ import { Servicios } from './pages/Servicios';
 import { Horarios } from './pages/Horarios';
 import { Estadisticas } from './pages/Estadisticas';
 import { Configuracion } from './pages/Configuracion';
+import { Login } from './pages/Login';
 import { Reservar } from './pages/Reservar';
 import { GestionarReserva } from './pages/GestionarReserva';
 import { NotFound } from './pages/NotFound';
@@ -32,23 +34,28 @@ export default function App() {
             </Suspense>
           } />
         )}
+
+        <Route path={ROUTES.LOGIN} element={<Login />} />
+
         <Route element={<BusinessRoutes />}>
           <Route path={ROUTES.RESERVAR} element={<Reservar />} />
           <Route path={ROUTES.RESERVAR_BY_SLUG} element={<Reservar />} />
           <Route path={ROUTES.GESTIONAR_RESERVA} element={<GestionarReserva />} />
 
-          <Route element={<MainLayout />}>
-            <Route path={ROUTES.ROOT} element={<Navigate to={ROUTES.INICIO} replace />} />
-            <Route path={ROUTES.INICIO} element={<Inicio />} />
-            <Route path={ROUTES.CITAS} element={<Citas />} />
-            <Route path={ROUTES.CALENDARIO} element={<Calendario />} />
-            <Route path={ROUTES.CLIENTES} element={<Clientes />} />
-            <Route path={ROUTES.SERVICIOS} element={<Servicios />} />
-            <Route path={ROUTES.HORARIOS} element={<Horarios />} />
-            <Route path={ROUTES.ESTADISTICAS} element={<Estadisticas />} />
-            <Route path={ROUTES.CONFIGURACION} element={<Configuracion />} />
+          <Route element={<RequireAuth />}>
+            <Route element={<MainLayout />}>
+              <Route path={ROUTES.ROOT} element={<Navigate to={ROUTES.INICIO} replace />} />
+              <Route path={ROUTES.INICIO} element={<Inicio />} />
+              <Route path={ROUTES.CITAS} element={<Citas />} />
+              <Route path={ROUTES.CALENDARIO} element={<Calendario />} />
+              <Route path={ROUTES.CLIENTES} element={<Clientes />} />
+              <Route path={ROUTES.SERVICIOS} element={<Servicios />} />
+              <Route path={ROUTES.HORARIOS} element={<Horarios />} />
+              <Route path={ROUTES.ESTADISTICAS} element={<Estadisticas />} />
+              <Route path={ROUTES.CONFIGURACION} element={<Configuracion />} />
 
-            <Route path="*" element={<NotFound />} />
+              <Route path="*" element={<NotFound />} />
+            </Route>
           </Route>
         </Route>
       </Routes>
