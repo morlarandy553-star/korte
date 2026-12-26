@@ -1,0 +1,61 @@
+html:has(.nav-panel[open]) {
+  overflow: hidden;
+}
+
+.nav-panel {
+  position: fixed;
+  inset: auto 0 0;
+  margin-inline: auto;
+  inline-size: min(100%, 30rem);
+  max-inline-size: 100%;
+  max-block-size: calc(100dvh - max(var(--space-4), env(safe-area-inset-top)));
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-modal) var(--radius-modal) 0 0;
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: var(--ui-text-body);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.nav-panel::backdrop {
+  background: rgb(12 16 10 / 42%);
+}
+
+.nav-panel__body {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) calc(var(--space-5) + env(safe-area-inset-bottom));
+}
+
+.nav-panel__heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.nav-panel__body h2 {
+  font-size: var(--ui-text-section);
+  letter-spacing: -0.025em;
+}
+
+@media (min-width: 48rem) {
+  .nav-panel {
+    inset: 0;
+    margin: auto;
+    border-radius: var(--radius-modal);
+    inline-size: 24rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nav-panel[open] {
+    animation: show-panel var(--transition-base);
+  }
+
+  @keyframes show-panel {
+    from { opacity: 0; transform: translateY(0.75rem); }
+  }
+}

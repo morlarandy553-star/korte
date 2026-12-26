@@ -1,9 +1,10 @@
-﻿import { useMemo, useState } from 'react';
-import { PageHeader } from '../components/ui/PageHeader';
+import { useMemo, useState } from 'react';
+import { CreateAction, PageHeader } from '../components/ui/PageHeader';
 import { EmptyState } from '../components/ui/EmptyState';
 import { ServiceCard } from '../components/services/ServiceCard';
 import { ServiceFormModal } from '../components/services/ServiceFormModal';
 import { useKorte } from '../context/useKorte';
+import { isHistoryRecord } from '../utils/appointmentHistory';
 import './Servicios.css';
 
 const FILTERS = [
@@ -15,6 +16,9 @@ const FILTERS = [
 export function Servicios() {
     const {
         services,
+        appointments,
+        appointmentHistory,
+        integrity,
         createService,
         updateService,
         toggleServiceActive,
@@ -24,9 +28,31 @@ export function Servicios() {
     const [filter, setFilter] = useState('all');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingService, setEditingService] = useState(null);
+    const [actionError, setActionError] = useState('');
+
+    const serviceIdsWithHistory = useMemo(() => {
+        const ids = new Set();
+        for (const appointment of appointments) {
+            if (typeof appointment?.serviceId === 'string' && appointment.serviceId.trim()) {
+                ids.add(appointment.serviceId);
+            }
+        }
+        return ids;
+    }, [appointments]);
+
+    const historyUnverified = Boolean(
+        appointmentHistory?.unavailable ||
+        appointmentHistory?.issues?.some((issue) => issue.unreadable) ||
+        appointments.some(
+            (appointment) =>
+                !isHistoryRecord(appointment) ||
+                typeof appointment.serviceId !== 'string' ||
+                !appointment.serviceId.trim()
+        )
+    );
 
     const counts = useMemo(() => {
-        const active = services.filter((item) => item.isActive).length;
+        const active = services.filter((item) => item.isActive === true).length;
         return {
             all: services.length,
             active,
@@ -35,37 +61,62 @@ export function Servicios() {
     }, [services]);
 
     const filteredServices = useMemo(() => {
-        if (filter === 'active') return services.filter((item) => item.isActive);
-        if (filter === 'inactive') return services.filter((item) => !item.isActive);
+        if (filter === 'active') return services.filter((item) => item.isActive === true);
+        if (filter === 'inactive') return services.filter((item) => item.isActive !== true);
         return services;
     }, [services, filter]);
 
     function handleOpenCreate() {
+        setActionError('');
         setEditingService(null);
         setIsModalOpen(true);
     }
 
     function handleOpenEdit(service) {
+        setActionError('');
         setEditingService(service);
         setIsModalOpen(true);
     }
 
     function handleSaveService(formData) {
-        if (editingService) {
-            updateService(editingService.id, formData);
-        } else {
-            createService(formData);
+        const result = editingService
+            ? updateService(editingService.id, formData)
+            : createService(formData);
+
+        if (result?.ok) {
+            setActionError('');
+            setIsModalOpen(false);
+            setEditingService(null);
         }
 
-        setIsModalOpen(false);
-        setEditingService(null);
+        return result;
+    }
+
+    function handleToggleActive(serviceId) {
+        const result = toggleServiceActive(serviceId);
+        setActionError(
+            result?.ok ? '' : result?.error || 'No se pudo actualizar el estado del servicio.'
+        );
+    }
+
+    function handleDeleteService(serviceId) {
+        if (historyUnverified) {
+            setActionError('No se puede eliminar el servicio mientras el historial de citas no pueda verificarse.');
+            return;
+        }
+        if (serviceIdsWithHistory.has(serviceId)) {
+            setActionError('Este servicio tiene citas en el historial; desactívalo en lugar de eliminarlo.');
+            return;
+        }
+        const result = deleteService(serviceId);
+        setActionError(result?.ok ? '' : result?.error || 'No se pudo eliminar el servicio.');
     }
 
     return (
         <div className="servicios-page">
             <PageHeader
                 title="Servicios"
-                description="Define tus tarifas en RD$ por categoría o tipo de corte y la duración estimada de cada atención."
+                actions={<CreateAction label="Nuevo servicio" onClick={handleOpenCreate} />}
             />
 
             <div className="servicios-toolbar">
@@ -83,15 +134,19 @@ export function Servicios() {
                         </button>
                     ))}
                 </div>
-
-                <button
-                    type="button"
-                    className="servicios-create-btn"
-                    onClick={handleOpenCreate}
-                >
-                    + Nuevo servicio
-                </button>
             </div>
+
+            {integrity.status !== 'healthy' && (
+                <p className="servicios-note" role="alert">
+                    {integrity.reason}
+                </p>
+            )}
+
+            {actionError && (
+                <p className="servicios-note" role="alert">
+                    {actionError}
+                </p>
+            )}
 
             {services.length === 0 ? (
                 <EmptyState
@@ -111,9 +166,11 @@ export function Servicios() {
                         <ServiceCard
                             key={service.id}
                             service={service}
+                            hasHistory={serviceIdsWithHistory.has(service.id)}
+                            historyUnverified={historyUnverified}
                             onEdit={handleOpenEdit}
-                            onToggleActive={toggleServiceActive}
-                            onDelete={deleteService}
+                            onToggleActive={handleToggleActive}
+                            onDelete={handleDeleteService}
                         />
                     ))}
                 </div>

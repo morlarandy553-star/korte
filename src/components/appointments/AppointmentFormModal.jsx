@@ -1,20 +1,14 @@
-﻿import { useEffect, useRef, useState } from 'react';
-import {
-    normalizePhoneToE164,
-    sanitizePhoneTyping,
-    validatePhoneInput,
-} from '../../utils/phone';
+import { useEffect, useRef, useState } from 'react';
+import { normalizePhoneToE164 } from '../../utils/phone';
+import { cleanPersonName, findClientsByPhone, findUniqueRecordById, personNameKey, validateClientDetails } from '../../utils/clientIdentity';
 import './AppointmentFormModal.css';
-
-function getTodayISO() {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-}
+import { useAppointmentService } from '../../hooks/useAppointmentService';
+import { useBusinessClock } from '../../hooks/useBusinessClock';
+import { getTodayISO, isValidISODate } from '../../utils/businessTime';
+import { SERVICE_TERMS_CHANGED_MESSAGE, SERVICE_UNAVAILABLE_MESSAGE } from '../../utils/appointmentService';
 
 function formatPriceRD(amount) {
+    if (typeof amount !== 'number' || !Number.isFinite(amount)) return 'Dato no disponible';
     const hasDecimals = Number(amount) % 1 !== 0;
     return new Intl.NumberFormat('es-DO', {
         style: 'currency',
@@ -24,15 +18,18 @@ function formatPriceRD(amount) {
     }).format(amount);
 }
 
-function timeToMinutes(timeStr) {
-    const [hours, minutes] = timeStr.split(':').map(Number);
-    return hours * 60 + minutes;
-}
-
-function minutesToTime(totalMinutes) {
-    const endHours = Math.floor(totalMinutes / 60) % 24;
-    const endMinutes = totalMinutes % 60;
-    return `${String(endHours).padStart(2, '0')}:${String(endMinutes).padStart(2, '0')}`;
+function parseStrictNonNegativeNumber(value) {
+    if (value === null || value === undefined || typeof value === 'boolean') {
+        return null;
+    }
+    if (typeof value === 'string') {
+        const trimmed = value.trim();
+        if (trimmed === '') return null;
+        const parsed = Number(trimmed);
+        return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+    }
+    const parsed = Number(value);
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 export function AppointmentFormModal({
@@ -41,21 +38,79 @@ export function AppointmentFormModal({
     onSave,
     initialData,
     services,
-    existingAppointments,
+    activeServices = services,
+    getSlotsForDate,
+    clients = [],
+    mode,
+    lockSlot = false,
+    blockSlots,
+    formatSlot = (slot) => slot,
 }) {
-    const isRescheduling = Boolean(initialData);
-    const today = getTodayISO();
-
-    const defaultService =
-        services.find((srv) => srv.id === initialData?.serviceId) || services[0] || null;
+    const isRescheduling = mode === 'reschedule';
+    const [now, refreshClock] = useBusinessClock();
+    const today = getTodayISO(now);
 
     const [clientName, setClientName] = useState(initialData?.clientName || '');
     const [clientPhone, setClientPhone] = useState(initialData?.clientPhone || '');
-    const [serviceId, setServiceId] = useState(defaultService?.id || '');
+    const [contactName, setContactName] = useState(initialData?.contactName || '');
+    const [clientChoice, setClientChoice] = useState(null);
     const [date, setDate] = useState(initialData?.date || today);
-    const [startTime, setStartTime] = useState(initialData?.startTime || '10:00');
+    const [startTime, setStartTime] = useState(initialData?.startTime || '');
     const [notes, setNotes] = useState(initialData?.notes || '');
     const [errors, setErrors] = useState({});
+    const [touched, setTouched] = useState({});
+    const [slotUnlocked, setSlotUnlocked] = useState(false);
+
+    const initialAppointmentId = initialData?.id ?? null;
+    const initialClientName = initialData?.clientName ?? '';
+    const initialClientPhone = initialData?.clientPhone ?? '';
+    const initialContactName = initialData?.contactName ?? '';
+    const initialServiceId = initialData?.serviceId ?? '';
+    const initialDate = initialData?.date ?? '';
+    const initialStartTime = initialData?.startTime ?? '';
+    const initialNotes = initialData?.notes ?? '';
+
+    const resetKey = isOpen
+        ? JSON.stringify([
+              isRescheduling,
+              initialAppointmentId,
+              initialClientName,
+              initialClientPhone,
+              initialContactName,
+              initialServiceId,
+              initialDate,
+              initialStartTime,
+              initialNotes,
+          ])
+        : 'closed';
+
+    const [prevResetKey, setPrevResetKey] = useState(resetKey);
+    const slotLocked = lockSlot && !slotUnlocked;
+    const block = slotLocked ? blockSlots : null;
+    const slotServices = block ? block.find((row) => row.time === startTime)?.compatibleServices ?? [] : services;
+    const offeredServices = (slotLocked ? slotServices : activeServices).filter((service) =>
+        activeServices.some((active) => active.id === service.id)
+    );
+    const initialService = isRescheduling ? null : initialServiceId
+        ? offeredServices.find((service) => service.id === initialServiceId)
+        : offeredServices[0];
+    const selection = useAppointmentService(activeServices, initialService, resetKey);
+
+    if (prevResetKey !== resetKey) {
+        setPrevResetKey(resetKey);
+        if (isOpen) {
+            setClientName(initialClientName);
+            setClientPhone(initialClientPhone);
+            setContactName(initialContactName);
+            setClientChoice(null);
+            setDate(initialDate || today);
+            setStartTime(initialStartTime);
+            setNotes(initialNotes);
+            setErrors({});
+            setTouched({});
+            setSlotUnlocked(false);
+        }
+    }
 
     const dialogRef = useRef(null);
     const nameInputRef = useRef(null);
@@ -107,93 +162,128 @@ export function AppointmentFormModal({
 
     if (!isOpen) return null;
 
-    const selectedService =
-        services.find((srv) => srv.id === serviceId) || defaultService;
+    const historicalServiceId =
+        typeof initialData?.serviceId === 'string' ? initialData.serviceId.trim() : '';
+    const historicalServiceName =
+        typeof initialData?.serviceName === 'string' ? initialData.serviceName.trim() : '';
+    const historicalPrice = isRescheduling
+        ? parseStrictNonNegativeNumber(initialData?.price)
+        : null;
+    const rawHistoricalDuration = isRescheduling
+        ? parseStrictNonNegativeNumber(initialData?.durationMinutes)
+        : null;
+    const historicalDuration =
+        rawHistoricalDuration !== null && rawHistoricalDuration > 0
+            ? rawHistoricalDuration
+            : null;
 
-    const resolvedPrice =
-        isRescheduling && initialData?.serviceId === selectedService?.id
-            ? initialData.price
-            : selectedService?.price ?? 0;
+    const hasValidHistoricalSnapshot =
+        Boolean(historicalServiceId) &&
+        Boolean(historicalServiceName) &&
+        historicalPrice !== null &&
+        historicalDuration !== null;
 
-    const resolvedDuration =
-        isRescheduling && initialData?.serviceId === selectedService?.id
-            ? initialData.durationMinutes
-            : selectedService?.durationMinutes ?? 30;
+    const currentTerms = selection.current;
+    const selectedService = currentTerms && offeredServices.find((service) => service.id === currentTerms.serviceId);
+    const resolvedPrice = isRescheduling ? historicalPrice : currentTerms?.price ?? null;
+    const resolvedDuration = isRescheduling ? historicalDuration : currentTerms?.durationMinutes ?? null;
+    const matches = isRescheduling ? [] : findClientsByPhone(clients, clientPhone);
+    const selectedClient = findUniqueRecordById(clients, clientChoice?.clientId);
+    const possibleDuplicate = !selectedClient && matches.some((client) => personNameKey(client.name) === personNameKey(clientName));
+    const checked = validateClientDetails({ name: selectedClient?.name ?? clientName, phone: clientPhone, contactName });
+    const phoneChanged = clientPhone !== initialClientPhone;
+    const contactChanged = contactName !== initialContactName;
+    const clientNameError = !isRescheduling && checked.errors.name;
+    const clientPhoneError = (!isRescheduling || phoneChanged) && checked.errors.phone;
+    const contactNameError = (!isRescheduling || contactChanged) && checked.errors.contactName;
+    const needsClientChoice = !isRescheduling && !selectedClient &&
+        (clientChoice?.clientId || (matches.length > 0 && !clientChoice?.createNewClient));
+    const catalogError = (selection.unavailable && SERVICE_UNAVAILABLE_MESSAGE) ||
+        (!activeServices.length && 'No hay servicios activos para agendar.') ||
+        (selection.needsReview && SERVICE_TERMS_CHANGED_MESSAGE) ||
+        (slotLocked && !selectedService && 'Elige otro servicio o cambia la fecha u hora.');
+    const serviceError = isRescheduling
+        ? !hasValidHistoricalSnapshot && 'La cita tiene datos históricos de servicio incompletos y no puede reprogramarse.'
+        : catalogError;
+    const dateError = !isValidISODate(date) ? 'Selecciona una fecha válida para la cita.' : '';
+    const canCheckSlots = !dateError && (isRescheduling ? hasValidHistoricalSnapshot : selectedService);
+    const availability = canCheckSlots
+        ? getSlotsForDate(date, resolvedDuration, isRescheduling ? initialAppointmentId : null, now)
+        : null;
+    const slots = availability?.slots ?? [];
+    const effectiveStartTime = slots.includes(startTime) ? startTime : '';
+    const slotMessage = errors.slot || (block && !slotServices.length && 'La hora seleccionada ya no está disponible.') || availability?.reason ||
+        (availability && startTime && !effectiveStartTime ? 'La hora seleccionada ya no está disponible.' : '');
+    const canSave = !clientNameError && !clientPhoneError && !contactNameError && !needsClientChoice &&
+        !serviceError && !dateError && Boolean(effectiveStartTime) && !errors.slot;
+
+    function markTouched(field) {
+        setTouched((previous) => ({ ...previous, [field]: true }));
+    }
+
+    const visibleNameError = touched.name && clientNameError;
+    const visiblePhoneError = touched.phone && clientPhoneError;
+    const visibleContactError = touched.contact && contactNameError;
+
+    function chooseExistingClient(client) {
+        setClientChoice({ clientId: client.id });
+        setClientName(client.name);
+        setContactName(client.contactName || '');
+        setErrors((previous) => ({ ...previous, submit: '' }));
+    }
+
+    function handlePhoneChange(value) {
+        if (clientChoice?.createNewClient && normalizePhoneToE164(value) !== normalizePhoneToE164(clientPhone)) setClientChoice(null);
+        setClientPhone(value);
+        setErrors((previous) => ({ ...previous, submit: '' }));
+    }
+
+    function chooseService(serviceId) {
+        if (!slotLocked && serviceId !== currentTerms?.serviceId) setStartTime('');
+        selection.selectService(serviceId);
+        setErrors({});
+    }
+
+    function unlockSlot() {
+        setSlotUnlocked(true);
+        if (errors.slot) setStartTime('');
+        setErrors({});
+    }
 
     function handleSubmit(event) {
         event.preventDefault();
-        const nextErrors = {};
+        if (!canSave) return;
 
-        const trimmedName = clientName.trim();
-        if (!trimmedName) {
-            nextErrors.clientName = 'Ingresa el nombre del cliente.';
-        }
-
-        const phoneError = validatePhoneInput(clientPhone);
-        const normalizedPhone = normalizePhoneToE164(clientPhone);
-        if (phoneError || !normalizedPhone) {
-            nextErrors.clientPhone = phoneError || 'Número de teléfono inválido.';
-        }
-
-        if (!selectedService) {
-            nextErrors.serviceId = 'Selecciona un servicio disponible.';
-        }
-
-        if (!date) {
-            nextErrors.date = 'Selecciona una fecha para la cita.';
-        } else if (date < today) {
-            nextErrors.date = 'No puedes agendar citas en fechas pasadas.';
-        }
-
-        if (!startTime) {
-            nextErrors.startTime = 'Selecciona la hora de inicio.';
-        }
-
-        if (
-            date &&
-            startTime &&
-            selectedService &&
-            !nextErrors.date &&
-            !nextErrors.startTime
-        ) {
-            const newStart = timeToMinutes(startTime);
-            const newEnd = newStart + Number(resolvedDuration);
-
-            const overlapping = existingAppointments.find((item) => {
-                if (item.id === initialData?.id) return false;
-                if (item.date !== date) return false;
-                if (item.status === 'cancelled') return false;
-
-                const itemStart = timeToMinutes(item.startTime);
-                const itemEnd = itemStart + Number(item.durationMinutes);
-                return newStart < itemEnd && newEnd > itemStart;
-            });
-
-            if (overlapping) {
-                const busyEnd = minutesToTime(
-                    timeToMinutes(overlapping.startTime) + Number(overlapping.durationMinutes)
-                );
-                nextErrors.startTime = `Choca con la cita de ${overlapping.clientName} (${overlapping.startTime} – ${busyEnd}).`;
-            }
-        }
-
-        if (Object.keys(nextErrors).length > 0) {
-            setErrors(nextErrors);
-            return;
-        }
-
-        onSave({
-            clientName: trimmedName,
-            clientPhone: normalizedPhone,
-            serviceId: selectedService.id,
-            serviceName: selectedService.name,
-            price: Number(resolvedPrice),
-            durationMinutes: Number(resolvedDuration),
+        const serviceTerms = isRescheduling ? {
+            serviceId: historicalServiceId,
+            serviceName: historicalServiceName,
+            price: historicalPrice,
+            durationMinutes: historicalDuration,
+        } : selection.accepted;
+        const result = onSave({
+            clientName: isRescheduling ? initialClientName : checked.client.name,
+            clientPhone: isRescheduling && !phoneChanged ? initialData?.clientPhone : checked.client.phone,
+            ...((isRescheduling ? contactChanged : checked.client.contactName) ? { contactName: cleanPersonName(contactName) } : {}),
+            ...(!isRescheduling && clientChoice),
+            ...serviceTerms,
             date,
-            startTime,
+            startTime: effectiveStartTime,
             status: 'confirmed',
             notes: notes.trim(),
         });
+        if (result?.ok === false) {
+            if (result.code === 'SERVICE_UNAVAILABLE') {
+                selection.clearUnavailable();
+                setErrors({});
+            } else if (result.code === 'SLOT_UNAVAILABLE') {
+                if (!slotLocked) setStartTime('');
+                setErrors({ slot: result.error || 'La hora seleccionada ya no está disponible.' });
+                refreshClock();
+            } else {
+                if (result.code === 'CLIENT_SELECTION_REQUIRED') setClientChoice(null);
+                setErrors({ submit: result.error || 'No se pudo guardar la cita.' });
+            }
+        }
     }
 
     return (
@@ -218,7 +308,7 @@ export function AppointmentFormModal({
                         </h2>
                         <p className="appointment-modal__subtitle">
                             {isRescheduling
-                                ? 'Actualiza el horario o servicio manteniendo el historial del cliente.'
+                                ? 'Modifica la fecha u horario conservando el servicio y su tarifa histórica.'
                                 : 'La cita quedará confirmada automáticamente con tarifa y duración congeladas.'}
                         </p>
                     </div>
@@ -237,7 +327,7 @@ export function AppointmentFormModal({
                     <div className="appointment-modal__row">
                         <div className="appointment-field">
                             <label htmlFor="appt-client-name" className="appointment-field__label">
-                                Nombre del cliente *
+                                Nombre de quien recibe el servicio *
                             </label>
                             <input
                                 ref={nameInputRef}
@@ -245,32 +335,31 @@ export function AppointmentFormModal({
                                 type="text"
                                 className="appointment-field__input"
                                 placeholder="Ej. Carlos Pérez"
-                                value={clientName}
-                                aria-invalid={Boolean(errors.clientName)}
-                                aria-describedby={
-                                    errors.clientName ? 'appt-client-name-error' : undefined
-                                }
+                                value={selectedClient?.name ?? clientName}
+                                readOnly={isRescheduling || Boolean(selectedClient)}
+                                aria-required="true"
+                                aria-invalid={Boolean(visibleNameError)}
+                                aria-describedby={visibleNameError ? 'appt-client-name-error' : undefined}
+                                onBlur={() => markTouched('name')}
                                 onChange={(event) => {
                                     setClientName(event.target.value);
-                                    if (errors.clientName) {
-                                        setErrors((prev) => ({ ...prev, clientName: '' }));
-                                    }
+                                    setErrors((previous) => ({ ...previous, submit: '' }));
                                 }}
                             />
-                            {errors.clientName && (
+                            {visibleNameError && (
                                 <span
                                     id="appt-client-name-error"
                                     className="appointment-field__error"
                                     role="alert"
                                 >
-                                    {errors.clientName}
+                                    {visibleNameError}
                                 </span>
                             )}
                         </div>
 
                         <div className="appointment-field">
                             <label htmlFor="appt-client-phone" className="appointment-field__label">
-                                WhatsApp / Teléfono *
+                                WhatsApp / Teléfono de contacto *
                             </label>
                             <input
                                 id="appt-client-phone"
@@ -278,61 +367,121 @@ export function AppointmentFormModal({
                                 className="appointment-field__input"
                                 placeholder="Ej. 8095550142 o +18095550142"
                                 value={clientPhone}
-                                aria-invalid={Boolean(errors.clientPhone)}
-                                aria-describedby={
-                                    errors.clientPhone ? 'appt-client-phone-error' : undefined
-                                }
-                                onChange={(event) => {
-                                    setClientPhone(sanitizePhoneTyping(event.target.value));
-                                    if (errors.clientPhone) {
-                                        setErrors((prev) => ({ ...prev, clientPhone: '' }));
-                                    }
-                                }}
+                                aria-required="true"
+                                aria-invalid={Boolean(visiblePhoneError)}
+                                aria-describedby={visiblePhoneError ? 'appt-client-phone-error' : undefined}
+                                onBlur={() => markTouched('phone')}
+                                onChange={(event) => handlePhoneChange(event.target.value)}
                             />
-                            {errors.clientPhone && (
+                            {visiblePhoneError && (
                                 <span
                                     id="appt-client-phone-error"
                                     className="appointment-field__error"
                                     role="alert"
                                 >
-                                    {errors.clientPhone}
+                                    {visiblePhoneError}
                                 </span>
                             )}
                         </div>
+                    </div>
+
+                    {!isRescheduling && (matches.length > 0 || selectedClient || needsClientChoice) && (
+                        <fieldset className="appointment-field" aria-describedby={needsClientChoice ? 'appt-client-choice' : undefined}>
+                            <legend>Identidad del cliente</legend>
+                            {needsClientChoice && <p id="appt-client-choice" role="status">Selecciona una ficha o indica que es otra persona con ese teléfono.</p>}
+                            {selectedClient && <p role="status">Ficha seleccionada: {selectedClient.name}</p>}
+                            {matches.length > 0 && <p>Fichas con este teléfono</p>}
+                            {matches.map((client) => (
+                                <button key={client.id} type="button" className={`appointment-modal__btn ${selectedClient?.id === client.id ? 'appointment-modal__btn--primary' : 'appointment-modal__btn--secondary'}`}
+                                    aria-pressed={selectedClient?.id === client.id} onClick={() => chooseExistingClient(client)}>
+                                    {client.name}{client.contactName && ` · Contacto: ${client.contactName}`}
+                                    {client.lastVisit && ` · Última visita: ${client.lastVisit}`}
+                                </button>
+                            ))}
+                            <button type="button" className={`appointment-modal__btn ${clientChoice?.createNewClient ? 'appointment-modal__btn--primary' : 'appointment-modal__btn--secondary'}`}
+                                aria-pressed={Boolean(clientChoice?.createNewClient)} onClick={() => {
+                                    setClientChoice({ createNewClient: true });
+                                    setErrors((previous) => ({ ...previous, submit: '' }));
+                                }}>
+                                Registrar otra persona
+                            </button>
+                            {possibleDuplicate && <p className="appointment-field__hint" role="status">Posible duplicado: ya existe una ficha con este nombre y teléfono.</p>}
+                        </fieldset>
+                    )}
+
+                    <div className="appointment-field">
+                        <label htmlFor="appt-contact-name" className="appointment-field__label">Nombre de contacto (opcional)</label>
+                        <input id="appt-contact-name" className="appointment-field__input" value={contactName}
+                            aria-invalid={Boolean(visibleContactError)} aria-describedby={visibleContactError ? 'appt-contact-error' : undefined}
+                            onBlur={() => markTouched('contact')} onChange={(event) => {
+                                setContactName(event.target.value);
+                                setErrors((previous) => ({ ...previous, submit: '' }));
+                            }} />
+                        {visibleContactError && <span id="appt-contact-error" className="appointment-field__error" role="alert">{visibleContactError}</span>}
                     </div>
 
                     <div className="appointment-field">
                         <label htmlFor="appt-service" className="appointment-field__label">
                             Servicio *
                         </label>
-                        <select
-                            id="appt-service"
-                            className="appointment-field__input"
-                            value={serviceId}
-                            aria-invalid={Boolean(errors.serviceId)}
-                            onChange={(event) => {
-                                setServiceId(event.target.value);
-                                if (errors.serviceId || errors.startTime) {
-                                    setErrors((prev) => ({
-                                        ...prev,
-                                        serviceId: '',
-                                        startTime: '',
-                                    }));
+                        {block && <span className="appointment-field__hint">
+                            Los servicios disponibles dependen de la hora que elijas en este bloque.
+                        </span>}
+                        {isRescheduling ? (
+                            <input
+                                id="appt-service"
+                                type="text"
+                                className="appointment-field__input"
+                                aria-invalid={Boolean(serviceError)}
+                                aria-describedby={
+                                    serviceError ? 'appt-service-error' : undefined
                                 }
-                            }}
-                        >
-                            {services.map((srv) => (
-                                <option key={srv.id} value={srv.id}>
-                                    {srv.name} — {formatPriceRD(srv.price)} ({srv.durationMinutes} min)
-                                </option>
-                            ))}
-                        </select>
-                        {selectedService && (
+                                value={`${historicalServiceName || 'Dato no disponible'} — ${formatPriceRD(resolvedPrice)} (${resolvedDuration !== null ? `${resolvedDuration} min` : 'Dato no disponible'})`}
+                                disabled
+                                readOnly
+                            />
+                        ) : (
+                            <select
+                                id="appt-service"
+                                className="appointment-field__input"
+                                value={selectedService?.id || ''}
+                                aria-required="true"
+                                aria-invalid={Boolean(serviceError)}
+                                aria-describedby={
+                                    serviceError ? 'appt-service-error' : undefined
+                                }
+                                onChange={(event) => chooseService(event.target.value)}
+                            >
+                                {!selectedService && <option value="" disabled>Selecciona un servicio</option>}
+                                {offeredServices.map((srv) => (
+                                    <option key={srv.id} value={srv.id}>
+                                        {srv.name} — {formatPriceRD(srv.price)} ({srv.durationMinutes} min)
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                        {serviceError && (
+                            <span id="appt-service-error" className="appointment-field__error" role="alert">{serviceError}</span>
+                        )}
+                        {(isRescheduling || currentTerms) && (
                             <span className="appointment-field__hint">
-                                Tarifa congelada para esta cita:{' '}
+                                {isRescheduling ? 'Tarifa histórica:' : `${currentTerms.serviceName}:`}{' '}
                                 <strong>{formatPriceRD(resolvedPrice)}</strong> · Duración:{' '}
-                                <strong>{resolvedDuration} min</strong>
+                                <strong>
+                                    {resolvedDuration !== null
+                                        ? `${resolvedDuration} min`
+                                        : 'Dato no disponible'}
+                                </strong>
                             </span>
+                        )}
+                        {currentTerms?.serviceDescription && (
+                            <span className="appointment-field__hint">{currentTerms.serviceDescription}</span>
+                        )}
+                        {selection.needsReview && (
+                            <button type="button" className="appointment-modal__btn appointment-modal__btn--secondary"
+                                onClick={() => chooseService(currentTerms.serviceId)}>
+                                Aceptar condiciones actualizadas
+                            </button>
                         )}
                     </div>
 
@@ -347,22 +496,23 @@ export function AppointmentFormModal({
                                 min={today}
                                 className="appointment-field__input"
                                 value={date}
-                                aria-invalid={Boolean(errors.date)}
-                                aria-describedby={errors.date ? 'appt-date-error' : undefined}
+                                readOnly={slotLocked}
+                                aria-required="true"
+                                aria-invalid={Boolean(dateError)}
+                                aria-describedby={dateError ? 'appt-date-error' : undefined}
                                 onChange={(event) => {
                                     setDate(event.target.value);
-                                    if (errors.date || errors.startTime) {
-                                        setErrors((prev) => ({ ...prev, date: '', startTime: '' }));
-                                    }
+                                    setStartTime('');
+                                    setErrors({});
                                 }}
                             />
-                            {errors.date && (
+                            {dateError && (
                                 <span
                                     id="appt-date-error"
                                     className="appointment-field__error"
                                     role="alert"
                                 >
-                                    {errors.date}
+                                    {dateError}
                                 </span>
                             )}
                         </div>
@@ -371,33 +521,42 @@ export function AppointmentFormModal({
                             <label htmlFor="appt-start-time" className="appointment-field__label">
                                 Hora de inicio *
                             </label>
-                            <input
-                                id="appt-start-time"
-                                type="time"
-                                className="appointment-field__input"
-                                value={startTime}
-                                aria-invalid={Boolean(errors.startTime)}
-                                aria-describedby={
-                                    errors.startTime ? 'appt-start-time-error' : undefined
-                                }
-                                onChange={(event) => {
-                                    setStartTime(event.target.value);
-                                    if (errors.startTime) {
-                                        setErrors((prev) => ({ ...prev, startTime: '' }));
-                                    }
-                                }}
-                            />
-                            {errors.startTime && (
+                            {slotLocked && !block ? (
+                                <input id="appt-start-time" className="appointment-field__input" value={startTime}
+                                    readOnly aria-invalid={Boolean(slotMessage)}
+                                    aria-describedby={slotMessage ? 'appt-start-time-error' : undefined} />
+                            ) : (
+                                <select id="appt-start-time" name={block ? 'startTime' : undefined} autoComplete={block ? 'off' : undefined}
+                                    className="appointment-field__input" value={block && slotServices.length ? startTime : effectiveStartTime}
+                                    aria-required="true" aria-invalid={Boolean(slotMessage)}
+                                    aria-describedby={slotMessage ? 'appt-start-time-error' : undefined}
+                                    onChange={(event) => {
+                                        setStartTime(event.target.value);
+                                        setErrors({});
+                                    }}>
+                                    <option value="" disabled>Selecciona una hora disponible</option>
+                                    {(block ? block.map((row) => row.time) : slots).map((slot) => (
+                                        <option key={slot} value={slot}>{formatSlot(slot)}</option>
+                                    ))}
+                                </select>
+                            )}
+                            {slotMessage && (
                                 <span
                                     id="appt-start-time-error"
                                     className="appointment-field__error"
                                     role="alert"
                                 >
-                                    {errors.startTime}
+                                    {slotMessage}
                                 </span>
                             )}
                         </div>
                     </div>
+                    {slotLocked && activeServices.length > 0 && (block || !selectedService || slotMessage) && (
+                        <button type="button" className="appointment-modal__btn appointment-modal__btn--secondary"
+                            onClick={unlockSlot}>
+                            Cambiar fecha u hora
+                        </button>
+                    )}
 
                     <div className="appointment-field">
                         <label htmlFor="appt-notes" className="appointment-field__label">
@@ -413,6 +572,9 @@ export function AppointmentFormModal({
                         />
                     </div>
 
+                    {errors.submit && errors.submit !== slotMessage && !serviceError && !needsClientChoice && (
+                        <p className="appointment-field__error" role="alert">{errors.submit}</p>
+                    )}
                     <div className="appointment-modal__footer">
                         <button
                             type="button"
@@ -423,6 +585,7 @@ export function AppointmentFormModal({
                         </button>
                         <button
                             type="submit"
+                            disabled={!canSave}
                             className="appointment-modal__btn appointment-modal__btn--primary"
                         >
                             {isRescheduling ? 'Guardar cambios' : 'Agendar cita'}

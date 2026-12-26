@@ -1,216 +1,214 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { AppIcon } from '../components/icons/AppIcon';
+import { EmptyState } from '../components/ui/EmptyState';
+import { PageHeader } from '../components/ui/PageHeader';
+import { ROUTES } from '../constants/routes';
 import { useTheme } from '../hooks/useTheme';
+import '../components/ui/primitives.css';
 import './DesignSystem.css';
 
-const THEME_LABELS = {
-  light: 'Claro',
-  dark: 'Oscuro',
-  system: 'Sistema',
-};
-
-const SPACING_TOKENS = [
-  { name: '--space-1', px: 4 },
-  { name: '--space-2', px: 8 },
-  { name: '--space-3', px: 12 },
-  { name: '--space-4', px: 16 },
-  { name: '--space-5', px: 20 },
-  { name: '--space-6', px: 24 },
-  { name: '--space-8', px: 32 },
-  { name: '--space-10', px: 40 },
-  { name: '--space-12', px: 48 },
+const STATUSES = [
+  ['confirmed', 'check', 'Confirmada'],
+  ['completed', 'check', 'Completada'],
+  ['cancelled', 'close', 'Cancelada'],
+  ['unavailable', 'pause', 'Descanso'],
+  ['unavailable', 'lock', 'Bloqueo'],
+  ['payment-pending', 'schedule', 'Pago pendiente'],
+  ['payment-verified', 'check', 'Pago verificado'],
+  ['request-pending', 'schedule', 'Solicitud pendiente (futuro)'],
 ];
 
-const RADIUS_TOKENS = [
-  { name: 'Pequeño', token: '--radius-sm', px: '6 px', modifier: 'sm' },
-  { name: 'Controles', token: '--radius-control', px: '10 px', modifier: 'control' },
-  { name: 'Tarjetas', token: '--radius-card', px: '14 px', modifier: 'card' },
-  { name: 'Modales', token: '--radius-modal', px: '18 px', modifier: 'modal' },
+const SURFACES = [
+  ['Fondo', '--ui-canvas'],
+  ['Superficie', '--ui-surface'],
+  ['Elevada', '--ui-raised'],
+  ['Oliva', '--ui-brand', '--ui-on-brand'],
+  ['Oliva suave', '--ui-brand-soft', '--ui-brand'],
 ];
 
-export function DesignSystem() {
-  const { theme, resolvedTheme } = useTheme();
+const TYPES = [
+  ['Página', 'Agenda de hoy', '--ui-text-title'],
+  ['Sección', 'Próximas citas', '--ui-text-section'],
+  ['Cuerpo', 'Corte clásico y perfilado', '--ui-text-body'],
+  ['Etiqueta', 'Hora de la cita', '--ui-text-label'],
+  ['Ayuda', 'Duración en minutos', '--ui-text-note'],
+];
+
+const SPACING_STEPS = [1, 2, 3, 4, 5, 6, 8, 10, 12];
+
+const EXAMPLE_ACTIONS = [
+  ['primary', 'Guardar', 'Ejemplo guardado.'],
+  ['secondary', 'Vista previa', 'Vista previa seleccionada.'],
+  ['quiet', 'Limpiar', 'Ejemplo limpiado.'],
+  ['danger', 'Eliminar', 'Ejemplo eliminado.'],
+];
+
+function FormSamples() {
+  const [emailInvalid, setEmailInvalid] = useState(true);
 
   return (
-    <div className="ds-page">
-      <header className="ds-header">
-        <div className="ds-header-meta">
-          <span className="ds-tag ds-tag--accent">Fase 2 · Entrega 1</span>
-          <span className="ds-tag">
-            Preferencia: {THEME_LABELS[theme]}
-          </span>
-          <span className="ds-tag">
-            Tema activo: {THEME_LABELS[resolvedTheme]}
-          </span>
+    <>
+      <div className="ds-columns">
+        <label className="ui-field">
+          <span className="ui-field__label">Nombre del servicio</span>
+          <input className="ui-input" defaultValue="Corte clásico" />
+        </label>
+        <label className="ui-field">
+          <span className="ui-field__label">Duración</span>
+          <select className="ui-input" defaultValue="30" aria-describedby="ds-duration-hint">
+            <option value="30">30 minutos</option>
+            <option value="45">45 minutos</option>
+          </select>
+          <span id="ds-duration-hint" className="ui-field__hint">Incluye el tiempo de atención.</span>
+        </label>
+        <label className="ui-field">
+          <span className="ui-field__label">Correo de ejemplo</span>
+          <input type="email" className="ui-input" defaultValue="ana@" aria-invalid={emailInvalid}
+            aria-describedby={emailInvalid ? 'ds-email-error' : undefined}
+            onChange={(event) => setEmailInvalid(event.target.validity.typeMismatch)} />
+          {emailInvalid && <span id="ds-email-error" className="ui-field__error">Introduce un correo válido.</span>}
+        </label>
+        <label className="ui-field">
+          <span className="ui-field__label">Moneda</span>
+          <input className="ui-input" value="Peso dominicano (RD$)" disabled />
+        </label>
+        <label className="ui-field">
+          <span className="ui-field__label">Descripción</span>
+          <textarea className="ui-input" rows={2} placeholder="Añade un detalle del servicio" />
+        </label>
+      </div>
+      <hr className="ui-divider" />
+      <div className="ds-columns">
+        <fieldset className="ui-options">
+          <legend className="ui-options__legend">Preferencias de ejemplo</legend>
+          <label className="ui-option"><input type="checkbox" defaultChecked /> Mostrar duración</label>
+          <label className="ui-option"><input type="checkbox" disabled /> Opción deshabilitada</label>
+          <label className="ui-option"><input className="ui-switch" type="checkbox" role="switch" /> Mostrar descripción</label>
+        </fieldset>
+        <fieldset className="ui-options">
+          <legend className="ui-options__legend">Vista de ejemplo</legend>
+          <label className="ui-option"><input type="radio" name="ds-view" defaultChecked /> Día</label>
+          <label className="ui-option"><input type="radio" name="ds-view" /> Semana</label>
+        </fieldset>
+      </div>
+    </>
+  );
+}
+
+export default function DesignSystem() {
+  const { resolvedTheme } = useTheme();
+  const [preview, setPreview] = useState('panel');
+  const [actionNotice, setActionNotice] = useState('');
+
+  return (
+    <main className="ds-page" data-theme={preview === 'panel' ? resolvedTheme : preview}>
+      <div className="ds-content">
+        <div className="ds-header">
+          <Link className="ui-button ui-button--quiet" to={ROUTES.INICIO}>Volver al panel</Link>
+          <PageHeader
+            title="Sistema de diseño de Korte"
+            description="Vista de desarrollo. Los controles de muestra funcionan sin guardar datos."
+            actions={
+              <label className="ui-field ds-theme">
+                <span className="ui-field__label">Tema de la vista previa</span>
+                <select className="ui-input" value={preview} onChange={(event) => setPreview(event.target.value)}>
+                  <option value="panel">Seguir el panel</option>
+                  <option value="light">Claro</option>
+                  <option value="dark">Oscuro</option>
+                </select>
+              </label>
+            }
+          />
         </div>
 
-        <h1 className="ds-page-title">Fundamentos del sistema de diseño</h1>
-        <p className="ds-page-subtitle">
-          Verificación técnica de tipografía Inter, jerarquías, superficies,
-          contrastes semánticos, escala de espaciado y radios en los temas
-          claro, oscuro y sistema.
-        </p>
-      </header>
-
-      <section className="ds-section" aria-labelledby="section-typography">
-        <div className="ds-section-head">
-          <h2 id="section-typography" className="ds-section-title">
-            Jerarquía tipográfica
-          </h2>
-          <span className="ds-section-note">Inter · 400, 500, 600, 700</span>
-        </div>
-
-        <div className="ds-type-list">
-          <div className="ds-type-row">
-            <span className="ds-type-label tabular-nums">
-              Título de página · 24 px / 28 px
-            </span>
-            <p className="ds-type-sample--page">
-              Arquitectura visual sobria y legible
-            </p>
-          </div>
-
-          <div className="ds-type-row">
-            <span className="ds-type-label tabular-nums">
-              Título de sección · 18 px / 20 px
-            </span>
-            <p className="ds-type-sample--section">
-              Jerarquía clara para navegación y módulos
-            </p>
-          </div>
-
-          <div className="ds-type-row">
-            <span className="ds-type-label tabular-nums">
-              Título de tarjeta · 16 px
-            </span>
-            <p className="ds-type-sample--card">
-              Contenedor funcional con borde de 1 px
-            </p>
-          </div>
-
-          <div className="ds-type-row">
-            <span className="ds-type-label tabular-nums">
-              Texto normal · 14 px
-            </span>
-            <p className="ds-type-sample--body">
-              Cuerpo base optimizado para lectura cómoda en móvil y escritorio.
-            </p>
-          </div>
-
-          <div className="ds-type-row">
-            <span className="ds-type-label tabular-nums">
-              Texto secundario · 12 px
-            </span>
-            <p className="ds-type-sample--secondary">
-              Metadatos técnicos, etiquetas de estado y ayudas contextuales.
-            </p>
-          </div>
-
-          <div className="ds-type-row">
-            <span className="ds-type-label tabular-nums">
-              Números destacados · 28–32 px
-            </span>
-            <p className="ds-type-sample--kpi tabular-nums">
-              04 · 08 · 16 · 24 · 48
-            </p>
-          </div>
-        </div>
-      </section>
-
-      <section className="ds-section" aria-labelledby="section-surfaces">
-        <div className="ds-section-head">
-          <h2 id="section-surfaces" className="ds-section-title">
-            Superficies, bordes y acento
-          </h2>
-          <span className="ds-section-note">data-theme=&quot;{resolvedTheme}&quot;</span>
-        </div>
-
-        <div className="ds-surface-grid">
-          <div className="ds-surface-box ds-surface-box--bg">
-            <span className="ds-surface-title">Fondo principal</span>
-            <span className="ds-surface-meta">--color-bg</span>
-          </div>
-
-          <div className="ds-surface-box ds-surface-box--surface">
-            <span className="ds-surface-title">Superficie base</span>
-            <span className="ds-surface-meta">--color-surface</span>
-          </div>
-
-          <div className="ds-surface-box ds-surface-box--elevated">
-            <span className="ds-surface-title">Superficie elevada</span>
-            <span className="ds-surface-meta">--color-surface-elevated</span>
-          </div>
-
-          <div className="ds-surface-box ds-surface-box--accent">
-            <span className="ds-surface-title">Acento principal</span>
-            <span className="ds-surface-meta">--color-accent</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="ds-section" aria-labelledby="section-semantic">
-        <div className="ds-section-head">
-          <h2 id="section-semantic" className="ds-section-title">
-            Estados semánticos
-          </h2>
-          <span className="ds-section-note">Contraste adaptado por tema</span>
-        </div>
-
-        <div className="ds-status-grid">
-          <div className="ds-status-item ds-status-item--success">
-            <span className="ds-status-name">Éxito / Confirmada</span>
-            <span className="ds-status-token">--color-success</span>
-          </div>
-
-          <div className="ds-status-item ds-status-item--warning">
-            <span className="ds-status-name">Advertencia / Pendiente</span>
-            <span className="ds-status-token">--color-warning</span>
-          </div>
-
-          <div className="ds-status-item ds-status-item--error">
-            <span className="ds-status-name">Error / Crítico</span>
-            <span className="ds-status-token">--color-error</span>
-          </div>
-        </div>
-      </section>
-
-      <section className="ds-section" aria-labelledby="section-scale">
-        <div className="ds-section-head">
-          <h2 id="section-scale" className="ds-section-title">
-            Escala de espaciado y radios
-          </h2>
-          <span className="ds-section-note">Densidad equilibrada</span>
-        </div>
-
-        <div className="ds-scale-grid">
-          <div className="ds-spacing-list" aria-label="Escala de espaciado">
-            {SPACING_TOKENS.map((item) => (
-              <div key={item.name} className="ds-spacing-row">
-                <span className="ds-spacing-label tabular-nums">
-                  {item.px} px
-                </span>
-                <div
-                  className="ds-spacing-bar"
-                  style={{ width: `min(${item.px * 4}px, 100%)` }}
-                  aria-hidden="true"
-                />
-              </div>
+        <section className="ds-section" aria-labelledby="ds-foundations">
+          <h2 id="ds-foundations">Fundamentos</h2>
+          <ul className="ds-swatches" aria-label="Paleta de superficies">
+            {SURFACES.map(([label, background, foreground]) => (
+              <li key={background} className={background === '--ui-raised' ? 'ds-swatch ui-surface--raised' : 'ds-swatch'}
+                style={{ backgroundColor: `var(${background})`, color: foreground && `var(${foreground})` }}>
+                <strong>{label}</strong>
+                <code>{background}</code>
+              </li>
             ))}
+          </ul>
+          <div className="ds-columns">
+            <dl className="ds-types">
+              {TYPES.map(([label, sample, size]) => (
+                <div key={size}>
+                  <dt>{label}</dt>
+                  <dd style={{ fontSize: `var(${size})` }}>{sample}</dd>
+                </div>
+              ))}
+            </dl>
+            <div className="ds-scale">
+              <dl className="ds-spacing" aria-label="Escala de espaciado en píxeles">
+                {SPACING_STEPS.map((step) => (
+                  <div key={step}>
+                    <dt>{step * 4} px</dt>
+                    <dd aria-hidden="true" style={{ inlineSize: `var(--space-${step})` }} />
+                  </div>
+                ))}
+              </dl>
+              <p className="ui-field__hint">Radio de control 6 px · Superficie 12 px · Objetivo táctil 44 px</p>
+            </div>
           </div>
+        </section>
 
-          <div className="ds-radii-grid" aria-label="Radios de borde">
-            {RADIUS_TOKENS.map((item) => (
-              <div
-                key={item.token}
-                className={`ds-radius-sample ds-radius-sample--${item.modifier}`}
-              >
-                <span className="ds-radius-name">{item.name}</span>
-                <span className="ds-radius-value tabular-nums">
-                  {item.px} · {item.token}
-                </span>
-              </div>
+        <section className="ds-section" aria-labelledby="ds-buttons">
+          <h2 id="ds-buttons">Acciones</h2>
+          <div className="ds-row">
+            {EXAMPLE_ACTIONS.map(([variant, label, notice]) => (
+              <button key={variant} type="button" className={`ui-button ui-button--${variant}`}
+                onClick={() => setActionNotice(notice)}>{label}</button>
             ))}
+            <button type="button" className="ui-button ui-button--primary" disabled>Deshabilitado</button>
           </div>
-        </div>
-      </section>
-    </div>
+          <p className="ui-field__hint" role="status">{actionNotice}</p>
+        </section>
+
+        <section className="ds-section" aria-labelledby="ds-forms">
+          <h2 id="ds-forms">Formularios</h2>
+          <FormSamples />
+        </section>
+
+        <section className="ds-section" aria-labelledby="ds-states">
+          <h2 id="ds-states">Estados</h2>
+          <ul className="ds-row ds-badges">
+            {STATUSES.map(([tone, icon, label]) => (
+              <li key={label}><span className="ui-badge" data-tone={tone}><AppIcon name={icon} size={16} />{label}</span></li>
+            ))}
+          </ul>
+          <div className="ds-columns">
+            <p className="ui-alert" data-tone="info"><AppIcon name="alert" />La jornada se muestra en hora de Santo Domingo.</p>
+            <p className="ui-alert" data-tone="success"><AppIcon name="check" />Cambios guardados.</p>
+            <p className="ui-alert" data-tone="warning"><AppIcon name="schedule" />El pago sigue pendiente de verificación.</p>
+            <p className="ui-alert" data-tone="error"><AppIcon name="alert" />No se pudo guardar. Revisa los campos marcados.</p>
+          </div>
+        </section>
+
+        <section className="ds-section" aria-labelledby="ds-content">
+          <h2 id="ds-content">Listas y contenido</h2>
+          <div className="ds-columns">
+            <div className="ui-surface ds-sample">
+              <h3 id="ds-agenda-sample" tabIndex={-1}>Agenda de ejemplo</h3>
+              <ul className="ui-list">
+                <li><span><time dateTime="09:00" className="tabular-nums">09:00</time> · Corte clásico</span>
+                  <span className="ui-badge" data-tone="confirmed"><AppIcon name="check" size={16} />Confirmada</span></li>
+                <li><span><time dateTime="10:00" className="tabular-nums">10:00</time> · Descanso</span>
+                  <span className="ui-badge" data-tone="unavailable"><AppIcon name="pause" size={16} />No reservable</span></li>
+              </ul>
+              <div className="ui-loading" role="status">
+                <span className="ui-loading__indicator" aria-hidden="true" />Cargando más horarios de ejemplo…
+              </div>
+            </div>
+            <EmptyState className="ui-empty-state" icon="calendar" headingLevel={3}
+              title="Aún no hay citas" description="Las citas confirmadas aparecerán en la agenda."
+              actionLabel="Ver ejemplo de agenda" action={() => document.getElementById('ds-agenda-sample')?.focus()} />
+          </div>
+        </section>
+      </div>
+    </main>
   );
 }

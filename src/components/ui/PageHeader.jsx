@@ -1,6 +1,15 @@
+import './primitives.css';
 import './PageHeader.css';
 
-export function PageHeader({ title, description, actions }) {
+export function CreateAction({ label, onClick }) {
+  return (
+    <button type="button" className="ui-button ui-button--primary page-create" aria-label={label} onClick={onClick}>
+      <span aria-hidden="true">+</span>{' '}<span>{label}</span>
+    </button>
+  );
+}
+
+export function PageHeader({ title, description, actions, toolbar }) {
   return (
     <header className="page-header">
       <div className="page-header__content">
@@ -10,6 +19,7 @@ export function PageHeader({ title, description, actions }) {
         ) : null}
       </div>
       {actions ? <div className="page-header__actions">{actions}</div> : null}
+      {toolbar && <div className="page-header__toolbar">{toolbar}</div>}
     </header>
   );
 }

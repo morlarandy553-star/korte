@@ -1,4 +1,4 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import './ServiceCard.css';
 
 function formatPriceRD(amount) {
@@ -11,7 +11,14 @@ function formatPriceRD(amount) {
     }).format(amount);
 }
 
-export function ServiceCard({ service, onEdit, onToggleActive, onDelete }) {
+export function ServiceCard({
+    service,
+    onEdit,
+    onToggleActive,
+    onDelete,
+    hasHistory = false,
+    historyUnverified = false,
+}) {
     const [confirmDelete, setConfirmDelete] = useState(false);
 
     useEffect(() => {
@@ -25,12 +32,16 @@ export function ServiceCard({ service, onEdit, onToggleActive, onDelete }) {
     }, [confirmDelete]);
 
     function handleDeleteClick() {
+        if (hasHistory || historyUnverified) return;
         if (!confirmDelete) {
             setConfirmDelete(true);
             return;
         }
+        setConfirmDelete(false);
         onDelete(service.id);
     }
+
+    const deleteProtected = hasHistory || historyUnverified;
 
     return (
         <article
@@ -88,19 +99,36 @@ export function ServiceCard({ service, onEdit, onToggleActive, onDelete }) {
                     {service.isActive ? 'Desactivar' : 'Activar'}
                 </button>
 
-                <button
-                    type="button"
-                    className={`service-card__btn service-card__btn--danger ${confirmDelete ? 'service-card__btn--confirming' : ''
-                        }`}
-                    onClick={handleDeleteClick}
-                    aria-label={
-                        confirmDelete
-                            ? `Confirmar eliminación de ${service.name}`
-                            : `Eliminar ${service.name}`
-                    }
-                >
-                    {confirmDelete ? '¿Confirmar?' : 'Eliminar'}
-                </button>
+                {deleteProtected ? (
+                    <button
+                        type="button"
+                        className="service-card__btn"
+                        disabled
+                        title={
+                            historyUnverified
+                                ? 'No se puede eliminar mientras el historial de citas no pueda verificarse.'
+                                : service.isActive
+                                    ? 'Este servicio tiene citas registradas; desactívalo en lugar de eliminarlo.'
+                                    : 'Conservado para preservar el historial de citas.'
+                        }
+                    >
+                        {historyUnverified ? 'Historial sin verificar' : 'Con historial'}
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        className={`service-card__btn service-card__btn--danger ${confirmDelete ? 'service-card__btn--confirming' : ''
+                            }`}
+                        onClick={handleDeleteClick}
+                        aria-label={
+                            confirmDelete
+                                ? `Confirmar eliminación de ${service.name}`
+                                : `Eliminar ${service.name}`
+                        }
+                    >
+                        {confirmDelete ? '¿Confirmar?' : 'Eliminar'}
+                    </button>
+                )}
             </div>
         </article>
     );

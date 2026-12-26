@@ -11,6 +11,7 @@ export function EmptyState({
   actionTo,
   action,
   headingLevel = 2,
+  className = '',
 }) {
   const HeadingTag = headingLevel === 3 ? 'h3' : 'h2';
 
@@ -21,7 +22,7 @@ export function EmptyState({
   );
 
   return (
-    <div className="empty-state">
+    <div className={className ? `empty-state ${className}` : 'empty-state'}>
       {icon ? (
         <div className="empty-state__icon-wrap">
           <AppIcon name={icon} size={20} />

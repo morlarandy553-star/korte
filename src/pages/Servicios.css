@@ -48,27 +48,6 @@
     font-weight: var(--font-semibold);
 }
 
-.servicios-create-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-2);
-    min-height: 2.75rem;
-    padding: 0 var(--space-4);
-    border-radius: var(--radius-control);
-    border: 1px solid var(--color-accent);
-    background-color: var(--color-accent);
-    color: var(--color-text-on-accent);
-    font-size: var(--text-body);
-    font-weight: var(--font-semibold);
-    cursor: pointer;
-    transition: opacity var(--transition-fast);
-}
-
-.servicios-create-btn:hover {
-    opacity: 0.92;
-}
-
 .servicios-grid {
     display: grid;
     grid-template-columns: 1fr;

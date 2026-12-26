@@ -1,0 +1,100 @@
+﻿.stats-page {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+}
+
+.stats-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--space-4);
+}
+
+.stats-kpi-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-5);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+}
+
+.stats-kpi-card__label {
+    font-size: var(--text-secondary);
+    color: var(--color-text-secondary);
+}
+
+.stats-kpi-card__value {
+    font-size: var(--text-page-title);
+    font-weight: var(--font-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+.stats-kpi-card__meta {
+    font-size: var(--text-secondary);
+    color: var(--color-text-secondary);
+}
+
+.stats-details-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+    gap: var(--space-4);
+}
+
+.stats-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-5);
+    border-radius: var(--radius-card);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+}
+
+.stats-card__title {
+    margin: 0;
+    font-size: var(--text-section-title);
+    font-weight: var(--font-semibold);
+}
+
+.stats-card__empty {
+    margin: 0;
+    font-size: var(--text-secondary);
+    color: var(--color-text-secondary);
+}
+
+.stats-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+}
+
+.stats-list__item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--color-border);
+    font-size: var(--text-body);
+}
+
+.stats-list__item:last-child {
+    border-bottom: none;
+    padding-bottom: 0;
+}
+
+.stats-list__item div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+}
+
+.stats-list__item span {
+    font-size: var(--text-secondary);
+    color: var(--color-text-secondary);
+}

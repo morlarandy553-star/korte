@@ -1,47 +1,18 @@
 ﻿const RD_AREA_CODES = new Set(['809', '829', '849']);
 const E164_GENERAL_REGEX = /^\+[1-9]\d{7,14}$/;
-
-export function sanitizePhoneTyping(value) {
-    const raw = String(value || '');
-    const hasLeadingPlus = raw.trimStart().startsWith('+');
-    const digits = raw.replace(/\D/g, '').slice(0, 15);
-    return hasLeadingPlus ? `+${digits}` : digits;
-}
+const NANP_NUMBER = /^1[2-9]\d{2}[2-9]\d{6}$/;
 
 export function normalizePhoneToE164(rawInput) {
-    const trimmed = String(rawInput || '').trim();
-    if (!trimmed) return null;
-
+    if (typeof rawInput !== 'string') return null;
+    const trimmed = rawInput.trim();
     const hasPlus = trimmed.startsWith('+');
-    const digits = trimmed.replace(/\D/g, '');
-
-    if (!hasPlus) {
-        if (digits.length === 10 && RD_AREA_CODES.has(digits.slice(0, 3))) {
-            return `+1${digits}`;
-        }
-        if (
-            digits.length === 11 &&
-            digits.startsWith('1') &&
-            RD_AREA_CODES.has(digits.slice(1, 4))
-        ) {
-            return `+${digits}`;
-        }
-        return null;
-    }
-
+    const number = (hasPlus ? trimmed.slice(1).trimStart() : trimmed).replace(/\((\d+)\)/g, '$1');
+    if (!/^\d+(?:[ \t]+\d+|[ \t]*-[ \t]*\d+)*$/.test(number)) return null;
+    let digits = number.replace(/[ \t-]/g, '');
+    if (!hasPlus && digits.length === 10) digits = `1${digits}`;
+    if (!hasPlus && (!NANP_NUMBER.test(digits) || !RD_AREA_CODES.has(digits.slice(1, 4)))) return null;
     const candidate = `+${digits}`;
-    if (!E164_GENERAL_REGEX.test(candidate)) {
-        return null;
-    }
-
-    if (
-        candidate.startsWith('+1') &&
-        RD_AREA_CODES.has(candidate.slice(2, 5)) &&
-        candidate.length !== 12
-    ) {
-        return null;
-    }
-
+    if (!E164_GENERAL_REGEX.test(candidate) || (digits.startsWith('1') && !NANP_NUMBER.test(digits))) return null;
     return candidate;
 }
 
@@ -51,10 +22,10 @@ export function validatePhoneInput(rawInput) {
         return 'Ingresa el teléfono o WhatsApp del cliente.';
     }
 
-    const normalized = normalizePhoneToE164(trimmed);
+    const normalized = normalizePhoneToE164(rawInput);
     if (!normalized) {
         if (!trimmed.startsWith('+')) {
-            return 'Para RD usa 10 dígitos (809, 829 o 849). Para otros países empieza con + y el código de país.';
+            return 'Ingresa un número válido de RD con 809, 829 o 849. Para otros países usa + y el código de país.';
         }
         return 'Número internacional inválido. Verifica el código de país y los dígitos (ej. +19175550198).';
     }
@@ -84,9 +55,5 @@ export function formatPhoneForDisplay(rawPhone) {
 
 export function buildWhatsappUrl(rawPhone) {
     const normalized = normalizePhoneToE164(rawPhone);
-    if (!normalized) {
-        const fallbackDigits = String(rawPhone || '').replace(/\D/g, '');
-        return `https://wa.me/${fallbackDigits}`;
-    }
-    return `https://wa.me/${normalized.slice(1)}`;
+    return `https://wa.me/${normalized?.slice(1) || ''}`;
 }

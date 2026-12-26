@@ -1,5 +1,5 @@
-﻿import { useMemo, useState } from 'react';
-import { PageHeader } from '../components/ui/PageHeader';
+import { useMemo, useState } from 'react';
+import { CreateAction, PageHeader } from '../components/ui/PageHeader';
 import { ClientCard } from '../components/clients/ClientCard';
 import { ClientFormModal } from '../components/clients/ClientFormModal';
 import { useKorte } from '../context/useKorte';
@@ -14,12 +14,13 @@ function normalizeText(value) {
 }
 
 export function Clientes() {
-    const { clients, createClient, updateClient, deleteClient } = useKorte();
+    const { clients, integrity, createClient, updateClient, deleteClient } = useKorte();
 
     const [searchQuery, setSearchQuery] = useState('');
     const [activeFilter, setActiveFilter] = useState('all');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [editingClient, setEditingClient] = useState(null);
+    const [actionError, setActionError] = useState('');
 
     const filteredClients = useMemo(() => {
         const normalizedQuery = normalizeText(searchQuery);
@@ -36,19 +37,22 @@ export function Clientes() {
             if (!normalizedQuery) return true;
 
             const matchesName = normalizeText(client.name).includes(normalizedQuery);
+            const matchesContact = normalizeText(client.contactName).includes(normalizedQuery);
             const matchesPhone =
-                digitsQuery.length > 0 && client.phone.includes(digitsQuery);
+                digitsQuery.length > 0 && String(client.phone || '').replace(/\D/g, '').includes(digitsQuery);
 
-            return matchesName || matchesPhone;
+            return matchesName || matchesContact || matchesPhone;
         });
     }, [clients, searchQuery, activeFilter]);
 
     function handleOpenCreate() {
+        setActionError('');
         setEditingClient(null);
         setIsModalOpen(true);
     }
 
     function handleOpenEdit(client) {
+        setActionError('');
         setEditingClient(client);
         setIsModalOpen(true);
     }
@@ -59,19 +63,33 @@ export function Clientes() {
     }
 
     function handleSaveClient(formData) {
+        let result;
         if (editingClient) {
-            updateClient(editingClient.id, formData);
+            const { visitsCount, lastVisit, ...details } = formData;
+            if (visitsCount !== Number(editingClient.visitsCount || 0) || lastVisit !== (editingClient.lastVisit || '')) {
+                Object.assign(details, { visitsCount, lastVisit });
+            }
+            result = updateClient(editingClient.id, details);
         } else {
-            createClient(formData);
+            result = createClient(formData);
         }
-        handleCloseModal();
+        if (result.ok) {
+            setActionError('');
+            handleCloseModal();
+        }
+        return result;
+    }
+
+    function handleDeleteClient(id) {
+        const result = deleteClient(id);
+        setActionError(result.ok ? '' : result.error);
     }
 
     function getEmptyStateContent() {
         if (clients.length === 0) {
             return {
                 title: 'Todavía no tienes clientes registrados',
-                text: 'Registra tu primer cliente o espera a que reserven desde WhatsApp para que se guarden automáticamente.',
+                text: 'Registra tu primer cliente o vincula una reserva pendiente desde Reservas.',
             };
         }
         if (searchQuery.trim()) {
@@ -95,16 +113,7 @@ export function Clientes() {
         <div className="clientes-page">
             <PageHeader
                 title="Clientes"
-                description="Directorio de clientes, historial de visitas y preferencias de corte."
-                actions={
-                    <button
-                        type="button"
-                        className="clientes-add-btn"
-                        onClick={handleOpenCreate}
-                    >
-                        + Nuevo cliente
-                    </button>
-                }
+                actions={<CreateAction label="Nuevo cliente" onClick={handleOpenCreate} />}
             />
 
             <div className="clientes-toolbar">
@@ -152,6 +161,8 @@ export function Clientes() {
                 </div>
             </div>
 
+            {integrity.status !== 'healthy' && <p role="alert">{integrity.reason}</p>}
+            {actionError && <p role="alert">{actionError}</p>}
             {filteredClients.length === 0 ? (
                 <div className="clientes-empty">
                     <h2 className="clientes-empty__title">{emptyState.title}</h2>
@@ -164,21 +175,22 @@ export function Clientes() {
                             key={client.id}
                             client={client}
                             onEdit={handleOpenEdit}
-                            onDelete={deleteClient}
+                            onDelete={handleDeleteClient}
                         />
                     ))}
                 </div>
             )}
 
             <p className="clientes-note">
-                Cada cliente que agenda una cita se registra aquí automáticamente y suma visitas al
-                completar cada corte.
+                Varias personas pueden compartir un teléfono. Cada visita cuenta para la ficha vinculada a la cita.
             </p>
 
             <ClientFormModal
                 key={isModalOpen ? (editingClient?.id ?? 'new') : 'closed'}
                 isOpen={isModalOpen}
                 initialClient={editingClient}
+                clients={clients}
+                onSelectClient={handleOpenEdit}
                 onClose={handleCloseModal}
                 onSave={handleSaveClient}
             />

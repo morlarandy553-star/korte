@@ -1,0 +1,341 @@
+.ui-surface {
+  padding: var(--space-4);
+  border: 1px solid var(--ui-divider);
+  border-radius: var(--ui-surface-radius);
+  background-color: var(--ui-surface);
+  color: var(--ui-text);
+}
+
+.ui-surface--raised {
+  background-color: var(--ui-raised);
+  box-shadow: var(--ui-shadow);
+}
+
+.ui-divider {
+  border: 0;
+  border-block-start: 1px solid var(--ui-divider);
+}
+
+.ui-list {
+  list-style: none;
+  border-block-start: 1px solid var(--ui-divider);
+}
+
+.ui-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  padding-block: var(--space-3);
+  border-block-end: 1px solid var(--ui-divider);
+}
+
+:is(.ui-button, .ui-empty-state .empty-state__action) {
+  --button-bg: var(--ui-surface);
+  --button-hover: var(--ui-hover);
+  --button-pressed: var(--ui-pressed);
+  --button-text: var(--ui-text);
+  --button-border: var(--ui-control-border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: var(--ui-control-size);
+  min-inline-size: var(--ui-control-size);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--button-border);
+  border-radius: var(--ui-control-radius);
+  background-color: var(--button-bg);
+  color: var(--button-text);
+  font-size: var(--ui-text-label);
+  font-weight: var(--font-semibold);
+  line-height: var(--leading-tight);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+
+.ui-button.ui-button--primary {
+  --button-bg: var(--ui-brand);
+  --button-hover: var(--ui-brand-hover);
+  --button-pressed: var(--ui-brand-pressed);
+  --button-text: var(--ui-on-brand);
+  --button-border: transparent;
+}
+
+.ui-button.ui-button--quiet {
+  --button-bg: transparent;
+  --button-border: transparent;
+}
+
+.ui-button.ui-button--danger {
+  --button-bg: var(--ui-danger);
+  --button-hover: var(--ui-danger-hover);
+  --button-pressed: var(--ui-danger-pressed);
+  --button-text: var(--ui-on-danger);
+  --button-border: transparent;
+}
+
+@media (hover: hover) {
+  :is(.ui-button, .ui-empty-state .empty-state__action):hover:not(:disabled) {
+    background-color: var(--button-hover);
+  }
+}
+
+:is(.ui-button, .ui-empty-state .empty-state__action):active:not(:disabled) {
+  background-color: var(--button-pressed);
+}
+
+.ui-field {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-1);
+}
+
+.ui-field__label,
+.ui-options__legend {
+  font-size: var(--ui-text-label);
+  font-weight: var(--font-semibold);
+}
+
+.ui-input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--ui-control-size);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--ui-control-radius);
+  background-color: var(--ui-surface);
+  color: var(--ui-text);
+  font-size: var(--ui-text-body);
+}
+
+select.ui-input {
+  padding-inline-end: var(--space-6);
+}
+
+textarea.ui-input {
+  resize: vertical;
+}
+
+.ui-input::placeholder,
+.ui-field__hint {
+  color: var(--ui-muted);
+}
+
+.ui-field__hint,
+.ui-field__error {
+  font-size: var(--ui-text-note);
+}
+
+.ui-field__error {
+  color: var(--ui-danger);
+}
+
+.ui-input[aria-invalid='true'] {
+  border-color: var(--ui-danger);
+}
+
+:is(.ui-button, .ui-input):disabled {
+  border-color: var(--ui-divider);
+  background-color: var(--ui-disabled-bg);
+  color: var(--ui-disabled-text);
+  opacity: 1;
+  cursor: not-allowed;
+}
+
+.ui-options {
+  min-inline-size: 0;
+  border: 0;
+}
+
+.ui-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-block-size: var(--ui-control-size);
+  cursor: pointer;
+}
+
+.ui-option:has(input:disabled) {
+  color: var(--ui-disabled-text);
+  cursor: not-allowed;
+}
+
+.ui-option input {
+  flex: none;
+  inline-size: var(--space-5);
+  block-size: var(--space-5);
+  accent-color: var(--ui-brand);
+  cursor: inherit;
+}
+
+.ui-option .ui-switch {
+  appearance: none;
+  display: inline-grid;
+  align-items: center;
+  inline-size: var(--space-10);
+  block-size: var(--space-6);
+  padding-inline: var(--space-1);
+  border: 1px solid var(--ui-control-border);
+  border-radius: var(--ui-surface-radius);
+  background-color: var(--ui-hover);
+  color: var(--ui-muted);
+  transition: background-color var(--transition-fast);
+}
+
+.ui-switch::before {
+  content: '';
+  inline-size: var(--space-3);
+  block-size: var(--space-3);
+  border-radius: 50%;
+  background-color: currentColor;
+}
+
+.ui-switch:checked {
+  border-color: var(--ui-brand);
+  background-color: var(--ui-brand);
+  color: var(--ui-on-brand);
+}
+
+.ui-switch:checked::before {
+  justify-self: end;
+}
+
+.ui-switch:disabled {
+  border-color: var(--ui-divider);
+  background-color: var(--ui-disabled-bg);
+  color: var(--ui-disabled-text);
+}
+
+:is(.ui-button, .ui-input, .ui-option input, .ui-empty-state .empty-state__action):focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus);
+  outline-offset: var(--ui-focus-offset);
+}
+
+:is(.ui-badge, .ui-alert) {
+  --tone-fg: var(--ui-neutral);
+  --tone-bg: var(--ui-neutral-bg);
+  background-color: var(--tone-bg);
+  color: var(--tone-fg);
+}
+
+:where(.ui-badge, .ui-alert)[data-tone='confirmed'] {
+  --tone-fg: var(--ui-status-confirmed);
+  --tone-bg: var(--ui-status-confirmed-bg);
+}
+
+:where(.ui-badge, .ui-alert):is([data-tone='completed'], [data-tone='info']) {
+  --tone-fg: var(--ui-status-completed);
+  --tone-bg: var(--ui-status-completed-bg);
+}
+
+:where(.ui-badge, .ui-alert):is([data-tone='cancelled'], [data-tone='error']) {
+  --tone-fg: var(--ui-status-cancelled);
+  --tone-bg: var(--ui-status-cancelled-bg);
+}
+
+:where(.ui-badge, .ui-alert)[data-tone='unavailable'] {
+  --tone-fg: var(--ui-status-unavailable);
+  --tone-bg: var(--ui-status-unavailable-bg);
+}
+
+:where(.ui-badge, .ui-alert):is([data-tone='payment-pending'], [data-tone='warning']) {
+  --tone-fg: var(--ui-status-payment-pending);
+  --tone-bg: var(--ui-status-payment-pending-bg);
+}
+
+:where(.ui-badge, .ui-alert):is([data-tone='payment-verified'], [data-tone='success']) {
+  --tone-fg: var(--ui-status-payment-verified);
+  --tone-bg: var(--ui-status-payment-verified-bg);
+}
+
+:where(.ui-badge, .ui-alert)[data-tone='request-pending'] {
+  --tone-fg: var(--ui-status-request-pending);
+  --tone-bg: var(--ui-status-request-pending-bg);
+}
+
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  inline-size: fit-content;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--ui-control-radius);
+  font-size: var(--ui-text-note);
+  font-weight: var(--font-semibold);
+}
+
+.ui-alert,
+.ui-loading {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--ui-control-radius);
+  font-size: var(--ui-text-label);
+}
+
+.ui-alert {
+  border-inline-start: 2px solid var(--tone-fg);
+}
+
+:is(.ui-badge, .ui-alert) > svg {
+  flex: none;
+}
+
+.ui-loading {
+  align-items: center;
+  color: var(--ui-muted);
+}
+
+.ui-loading__indicator {
+  flex: none;
+  inline-size: var(--space-4);
+  block-size: var(--space-4);
+  border: 2px solid var(--ui-control-border);
+  border-block-start-color: var(--ui-text);
+  border-radius: 50%;
+  animation: ui-loading-spin 800ms linear 5;
+}
+
+@keyframes ui-loading-spin {
+  to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-loading__indicator { animation: none; }
+}
+
+@media (forced-colors: active) {
+  .ui-option .ui-switch {
+    appearance: auto;
+    display: inline-block;
+    inline-size: var(--space-5);
+    block-size: var(--space-5);
+  }
+
+  .ui-switch::before { content: none; }
+  :is(.ui-button, .ui-empty-state .empty-state__action) { border-color: ButtonText; }
+  .ui-button:disabled { border-color: GrayText; }
+  .ui-input[aria-invalid='true'] { border-style: dashed; }
+}
+
+.empty-state.ui-empty-state {
+  border-color: var(--ui-divider);
+  border-radius: var(--ui-surface-radius);
+  background-color: var(--ui-surface);
+}
+
+.ui-empty-state .empty-state__icon-wrap {
+  border-color: var(--ui-divider);
+  background-color: var(--ui-brand-soft);
+  color: var(--ui-brand);
+}
+
+.ui-empty-state .empty-state__title { color: var(--ui-text); }
+.ui-empty-state .empty-state__description { color: var(--ui-muted); }

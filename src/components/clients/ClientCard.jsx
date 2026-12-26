@@ -1,5 +1,6 @@
-﻿import { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { buildWhatsappUrl, formatPhoneForDisplay } from '../../utils/phone';
+import { formatCivilDate } from '../../utils/businessTime';
 import './ClientCard.css';
 
 function getVisitTier(visitsCount) {
@@ -18,13 +19,11 @@ function formatLastVisit(dateISO, visitsCount) {
     if (!dateISO) {
         return count > 0 ? 'Fecha no registrada' : 'Sin visitas';
     }
-    const [year, month, day] = dateISO.split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-    return new Intl.DateTimeFormat('es-DO', {
+    return formatCivilDate(dateISO, {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
-    }).format(date);
+    }) || 'Fecha no registrada';
 }
 
 export function ClientCard({ client, onEdit, onDelete }) {
@@ -41,6 +40,7 @@ export function ClientCard({ client, onEdit, onDelete }) {
             setConfirmingDelete(true);
             return;
         }
+        setConfirmingDelete(false);
         onDelete(client.id);
     }
 
@@ -53,6 +53,7 @@ export function ClientCard({ client, onEdit, onDelete }) {
                 <div className="client-card__identity">
                     <h3 className="client-card__name">{client.name}</h3>
                     <p className="client-card__phone">{formatPhoneForDisplay(client.phone)}</p>
+                    {client.contactName && <p className="client-card__phone">Contacto: {client.contactName}</p>}
                 </div>
 
                 <span className={`client-card__badge ${tier.modifier}`.trim()}>
@@ -83,14 +84,14 @@ export function ClientCard({ client, onEdit, onDelete }) {
             )}
 
             <div className="client-card__actions">
-                <a
+                {whatsappUrl !== 'https://wa.me/' && <a
                     href={whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="client-card__btn client-card__btn--whatsapp"
                 >
                     WhatsApp
-                </a>
+                </a>}
 
                 <button
                     type="button"

@@ -1,23 +1,14 @@
 ﻿import { useEffect, useState } from 'react';
 import './BlockedDatesCard.css';
-
-function getTodayISO() {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-}
+import { useBusinessToday } from '../../hooks/useBusinessClock';
+import { formatCivilDate } from '../../utils/businessTime';
 
 function formatDateLabel(dateISO) {
-    if (!dateISO) return '';
-    const [year, month, day] = dateISO.split('-').map(Number);
-    const date = new Date(year, month - 1, day);
-    return new Intl.DateTimeFormat('es-DO', {
+    return formatCivilDate(dateISO, {
         day: 'numeric',
         month: 'short',
         year: 'numeric',
-    }).format(date);
+    });
 }
 
 function BlockedItem({ item, onRemove }) {
@@ -71,7 +62,7 @@ function BlockedItem({ item, onRemove }) {
 }
 
 export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
-    const today = getTodayISO();
+    const today = useBusinessToday();
     const [mode, setMode] = useState('full-day');
     const [startDate, setStartDate] = useState(today);
     const [endDate, setEndDate] = useState('');
@@ -120,12 +111,13 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                 return;
             }
 
-            onAddBlock({
+            const result = onAddBlock({
                 mode: 'full-day',
                 startDate,
                 endDate: resolvedEndDate,
                 reason: reason.trim(),
             });
+            if (!result?.ok) { setError(result?.reason || result?.error || 'No se pudo guardar el bloqueo.'); return; }
         } else {
             if (!startTime || !endTime || endTime <= startTime) {
                 setError('La hora de fin debe ser posterior a la hora de inicio.');
@@ -145,13 +137,14 @@ export function BlockedDatesCard({ blockedDates, onAddBlock, onRemoveBlock }) {
                 return;
             }
 
-            onAddBlock({
+            const result = onAddBlock({
                 mode: 'hours',
                 startDate,
                 startTime,
                 endTime,
                 reason: reason.trim(),
             });
+            if (!result?.ok) { setError(result?.reason || result?.error || 'No se pudo guardar el bloqueo.'); return; }
         }
 
         setEndDate('');

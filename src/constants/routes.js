@@ -1,4 +1,6 @@
-﻿export const ROUTES = {
+import { validateShopSlug } from '../utils/shopProfile';
+
+export const ROUTES = {
   ROOT: '/',
   HOME: '/',
   INICIO: '/inicio',
@@ -10,8 +12,20 @@
   ESTADISTICAS: '/estadisticas',
   CONFIGURACION: '/configuracion',
   RESERVAR: '/reservar',
+  RESERVAR_BY_SLUG: '/reservar/:slug',
+  GESTIONAR_RESERVA: '/gestionar-reserva',
   DESIGN_SYSTEM: '/sistema-diseno',
 };
+
+export function getBookingPath(slug) {
+  const check = validateShopSlug(slug, { required: true });
+  return check.valid ? `${ROUTES.RESERVAR}/${check.slug}` : ROUTES.RESERVAR;
+}
+
+export function buildBookingUrl(origin, slug) {
+  const safeOrigin = typeof origin === 'string' ? origin.replace(/\/+$/, '') : '';
+  return `${safeOrigin}${getBookingPath(slug)}`;
+}
 
 export const PRIMARY_NAV_ITEMS = [
   {
@@ -23,20 +37,20 @@ export const PRIMARY_NAV_ITEMS = [
     description: 'Resumen general y orientación inicial de tu espacio de trabajo.',
   },
   {
-    key: 'citas',
-    path: ROUTES.CITAS,
-    label: 'Citas',
-    icon: 'appointments',
-    title: 'Citas',
-    description: 'Gestión individual de reservas, confirmaciones y estados.',
-  },
-  {
     key: 'calendario',
     path: ROUTES.CALENDARIO,
-    label: 'Calendario',
+    label: 'Agenda',
     icon: 'calendar',
-    title: 'Calendario',
+    title: 'Agenda',
     description: 'Distribución temporal de tu agenda por día y semana.',
+  },
+  {
+    key: 'citas',
+    path: ROUTES.CITAS,
+    label: 'Reservas',
+    icon: 'bookings',
+    title: 'Reservas',
+    description: 'Gestión individual de reservas, confirmaciones y estados.',
   },
   {
     key: 'clientes',

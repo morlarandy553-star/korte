@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PageHeader } from '../components/ui/PageHeader';
 import { WeeklyScheduleCard } from '../components/schedule/WeeklyScheduleCard';
 import { BookingRulesCard } from '../components/schedule/BookingRulesCard';
@@ -6,30 +6,25 @@ import { BlockedDatesCard } from '../components/schedule/BlockedDatesCard';
 import { useKorte } from '../context/useKorte';
 import './Horarios.css';
 
-function hasDayError(day) {
-    if (!day.isOpen) return false;
-    if (day.closeTime <= day.openTime) return true;
-    if (day.hasBreak) {
-        if (day.breakEnd <= day.breakStart) return true;
-        if (day.breakStart <= day.openTime || day.breakEnd >= day.closeTime) return true;
-    }
-    return false;
+function conflictMessage(result, schedule) {
+    if (result?.code !== 'APPOINTMENT_CONFLICT') return result?.reason || 'No se pudo guardar el horario.';
+    const entries = result.conflicts.map((item) => {
+        const day = schedule.find((candidate) => candidate.key === item.dayKey)?.label;
+        return `${item.clientName || 'Cliente'} · ${item.date || 'fecha no disponible'} · ${item.startTime || 'hora no disponible'}${day ? ` · destino: ${day}` : ''}`;
+    });
+    return `Resuelve estas citas confirmadas con los clientes antes de aplicar el nuevo horario. ${entries.join('; ')}`;
 }
 
 export function Horarios() {
-    const {
-        schedule,
-        rules,
-        blockedDates,
-        updateScheduleDay,
-        copyScheduleDayToActive,
-        updateBookingRules,
-        toggleEmergencyPause,
-        addBlockedDate,
-        removeBlockedDate,
-    } = useKorte();
-
+    const { schedule, rules, blockedDates, integrity, replaceSchedule, updateBookingRules, toggleEmergencyPause, addBlockedDate, removeBlockedDate } = useKorte();
+    const [draft, setDraft] = useState(schedule);
+    const [error, setError] = useState('');
     const [feedback, setFeedback] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [dirty, setDirty] = useState(false);
+    const [baseSchedule, setBaseSchedule] = useState(schedule);
+    const draftSchedule = dirty ? draft : schedule;
+    const externalChange = dirty && JSON.stringify(schedule) !== JSON.stringify(baseSchedule);
 
     useEffect(() => {
         if (!feedback) return undefined;
@@ -37,112 +32,51 @@ export function Horarios() {
         return () => window.clearTimeout(timer);
     }, [feedback]);
 
-    const openDaysCount = useMemo(
-        () => schedule.filter((day) => day.isOpen).length,
-        [schedule]
-    );
-
-    const invalidDaysCount = useMemo(
-        () => schedule.filter((day) => hasDayError(day)).length,
-        [schedule]
-    );
-
-    function handleCopyDayToActive(sourceDayKey) {
-        const sourceDay = schedule.find((day) => day.key === sourceDayKey);
-        if (!sourceDay || !sourceDay.isOpen) return;
-
-        copyScheduleDayToActive(sourceDayKey);
-        setFeedback(
-            `Horario de ${sourceDay.label.toLowerCase()} aplicado a todos los días activos.`
-        );
+    const openDaysCount = useMemo(() => draftSchedule.filter((day) => day.isOpen).length, [draftSchedule]);
+    function updateDraft(dayKey, patch) {
+        if (!dirty) setBaseSchedule(schedule);
+        setDraft((current) => (dirty ? current : schedule).map((day) => day.key === dayKey ? { ...day, ...patch } : day));
+        setDirty(true); setError(''); setFeedback('');
     }
-
+    function handleSave() {
+        if (externalChange) return;
+        setSaving(true);
+        const result = replaceSchedule(draftSchedule);
+        setSaving(false);
+        if (!result?.ok) { setError(conflictMessage(result, draft)); return; }
+        setBaseSchedule(result.schedule || draftSchedule); setDirty(false); setError(''); setFeedback('Horario guardado correctamente.');
+    }
+    function handleCopy(sourceKey) {
+        const source = draftSchedule.find((day) => day.key === sourceKey);
+        if (!source?.isOpen) return;
+        if (!dirty) setBaseSchedule(schedule);
+        setDraft((current) => (dirty ? current : schedule).map((day) => day.key === sourceKey || !day.isOpen ? day : ({ ...day, openTime: source.openTime, closeTime: source.closeTime, breaks: source.breaks.map((brk) => ({ ...brk, id: crypto.randomUUID() })) })));
+        setDirty(true); setError(''); setFeedback('');
+    }
+    function handleRecoverySave() {
+        if (window.confirm('¿Confirmas reemplazar el horario corrupto por este horario semanal completo? Las citas confirmadas se conservarán y bloquearán el reemplazo si entran en conflicto.')) handleSave();
+    }
     function handleToggleEmergency() {
-        const nextPaused = !rules.isEmergencyPaused;
-        toggleEmergencyPause();
-        setFeedback(
-            nextPaused
-                ? 'Agenda pausada: no se recibirán nuevas reservas.'
-                : 'Agenda reanudada: ya puedes recibir citas.'
-        );
+        const result = toggleEmergencyPause();
+        if (result?.ok) setFeedback(rules.isEmergencyPaused ? 'Agenda reanudada.' : 'Agenda pausada temporalmente.');
+        else setError(result?.error || 'No se pudo actualizar la agenda.');
+    }
+    function handleAddBlock(block) { const result = addBlockedDate(block); if (result?.ok) setFeedback('Bloqueo agregado.'); else setError(result?.reason || result?.error || 'No se pudo agregar el bloqueo.'); return result; }
+    function handleRemoveBlock(id) { const result = removeBlockedDate(id); if (result?.ok) setFeedback('Bloqueo eliminado.'); else setError(result?.error || 'No se pudo eliminar el bloqueo.'); return result; }
+    function handleUpdateRules(patch) { const result = updateBookingRules(patch); if (!result?.ok) setError(result?.error || 'No se pudieron guardar las reglas.'); else setFeedback('Reglas guardadas.'); return result; }
+    function handleUpdateManagementPolicy(patch) {
+        const result = updateBookingRules(patch);
+        setFeedback(result?.ok ? 'Anticipación de autogestión guardada.' : '');
+        return result;
     }
 
-    function handleAddBlock(newBlock) {
-        addBlockedDate(newBlock);
-        setFeedback('Bloqueo agregado a tu disponibilidad.');
-    }
-
-    function handleRemoveBlock(blockId) {
-        removeBlockedDate(blockId);
-        setFeedback('Bloqueo eliminado.');
-    }
-
-    return (
-        <div className="horarios-page">
-            <PageHeader
-                title="Horarios"
-                description="Configura tu jornada laboral, tiempos entre citas, pausas de emergencia y días libres."
-            />
-
-            <div
-                className={`horarios-status-bar ${rules.isEmergencyPaused ? 'horarios-status-bar--paused' : ''
-                    }`}
-            >
-                <span className="horarios-status-bar__summary">
-                    {rules.isEmergencyPaused ? (
-                        <>
-                            <strong>Agenda pausada temporalmente</strong> · No se reciben citas nuevas
-                        </>
-                    ) : invalidDaysCount > 0 ? (
-                        <>
-                            <strong>
-                                Revisa {invalidDaysCount}{' '}
-                                {invalidDaysCount === 1 ? 'día' : 'días'} con horario inválido
-                            </strong>{' '}
-                            en la jornada semanal
-                        </>
-                    ) : (
-                        <>
-                            Días laborales activos: <strong>{openDaysCount} de 7</strong> · Margen entre
-                            citas: <strong>{rules.bufferMinutes} min</strong> · Bloqueos:{' '}
-                            <strong>{blockedDates.length}</strong>
-                        </>
-                    )}
-                </span>
-
-                {feedback && (
-                    <span className="horarios-status-bar__feedback" role="status">
-                        {feedback}
-                    </span>
-                )}
-            </div>
-
-            <div className="horarios-grid">
-                <WeeklyScheduleCard
-                    schedule={schedule}
-                    onUpdateDay={updateScheduleDay}
-                    onCopyDayToActive={handleCopyDayToActive}
-                />
-
-                <div className="horarios-sidebar">
-                    <BookingRulesCard
-                        rules={rules}
-                        onUpdateRules={updateBookingRules}
-                        onToggleEmergency={handleToggleEmergency}
-                    />
-
-                    <BlockedDatesCard
-                        blockedDates={blockedDates}
-                        onAddBlock={handleAddBlock}
-                        onRemoveBlock={handleRemoveBlock}
-                    />
-                </div>
-            </div>
-
-            <p className="horarios-note">
-                Cualquier ajuste en tu jornada, descansos, bloqueos o pausa de emergencia actualiza al
-                instante las horas disponibles para tus clientes.
-            </p>
-        </div>
-    );
+    const recoverable = integrity.status === 'schedule-corrupt' && integrity.recoverable;
+    return <div className="horarios-page"><PageHeader title="Horarios" />
+        {integrity.status !== 'healthy' && <div className="horarios-integrity" role="alert"><strong>{recoverable ? 'El horario guardado está dañado.' : 'No es posible usar los horarios con seguridad.'}</strong><p>{recoverable ? 'Las reservas y operaciones dependientes del horario están bloqueadas. Configura la semana completa y confirma el reemplazo.' : 'Los datos completos no se pueden recuperar de forma segura. No se ha realizado ningún reinicio automático.'} {integrity.reason}</p></div>}
+        {integrity.status === 'healthy' && <div className="horarios-status-bar"><span>Días laborales activos: <strong>{openDaysCount} de 7</strong> · Bloqueos: <strong>{blockedDates.length}</strong></span>{feedback && <span role="status">{feedback}</span>}</div>}
+        {(integrity.status === 'healthy' || recoverable) && <div className="horarios-grid"><div>{feedback && <p className="horarios-status-bar__feedback" role="status">{feedback}</p>}<WeeklyScheduleCard schedule={draftSchedule} onUpdateDay={updateDraft} onCopyDayToActive={handleCopy} onSave={recoverable ? handleRecoverySave : handleSave} saving={saving} error={externalChange ? 'El horario cambió en otra pestaña. Tu borrador se conserva; recarga para revisar los datos antes de guardarlo.' : error} dirty={dirty || recoverable} /></div>
+            {integrity.status === 'healthy' && <div className="horarios-sidebar"><BookingRulesCard rules={rules} onUpdateRules={handleUpdateRules} onUpdateManagementPolicy={handleUpdateManagementPolicy} onToggleEmergency={handleToggleEmergency} /><BlockedDatesCard blockedDates={blockedDates} onAddBlock={handleAddBlock} onRemoveBlock={handleRemoveBlock} /></div>}
+        </div>}
+        {integrity.status === 'healthy' && <p className="horarios-note">Los cambios se aplican a las horas disponibles después de guardar el horario.</p>}
+    </div>;
 }

@@ -1,15 +1,8 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { validateServiceDetails } from '../../utils/serviceCatalog';
 import './ServiceFormModal.css';
 
 const DURATION_PRESETS = [15, 25, 30, 40, 45, 60];
-
-function normalizeServiceName(value) {
-    return String(value || '')
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase()
-        .trim();
-}
 
 export function ServiceFormModal({
     isOpen,
@@ -84,60 +77,29 @@ export function ServiceFormModal({
 
     if (!isOpen) return null;
 
-    function validate() {
-        const nextErrors = {};
-        const trimmedName = name.trim();
-        const normalizedCandidate = normalizeServiceName(trimmedName);
-        const numericPrice = Number(price);
-        const numericDuration = Number(durationMinutes);
-
-        if (!trimmedName) {
-            nextErrors.name = 'Ingresa el nombre del servicio.';
-        } else if (trimmedName.length < 2) {
-            nextErrors.name = 'El nombre debe tener al menos 2 caracteres.';
-        } else {
-            const isDuplicate = existingServices.some(
-                (item) =>
-                    item.id !== initialService?.id &&
-                    normalizeServiceName(item.name) === normalizedCandidate
-            );
-            if (isDuplicate) {
-                nextErrors.name = 'Ya existe un servicio con ese nombre en tu catálogo.';
-            }
-        }
-
-        if (
-            price.trim() === '' ||
-            !Number.isFinite(numericPrice) ||
-            numericPrice <= 0 ||
-            numericPrice > 100000
-        ) {
-            nextErrors.price = 'Ingresa una tarifa válida entre RD$1 y RD$100,000.';
-        }
-
-        if (
-            durationMinutes.trim() === '' ||
-            !Number.isInteger(numericDuration) ||
-            numericDuration < 5 ||
-            numericDuration > 240
-        ) {
-            nextErrors.durationMinutes = 'La duración debe ser un entero entre 5 y 240 minutos.';
-        }
-
-        setErrors(nextErrors);
-        return Object.keys(nextErrors).length === 0;
-    }
-
     function handleSubmit(event) {
         event.preventDefault();
-        if (!validate()) return;
+        const validation = validateServiceDetails(
+            { name, description, price, durationMinutes, isActive },
+            existingServices,
+            initialService?.id ?? null
+        );
+        setErrors(validation.errors);
+        if (!validation.valid) return;
 
-        onSave({
-            name: name.trim(),
-            description: description.trim(),
-            price: Math.round(Number(price) * 100) / 100,
-            durationMinutes: Number(durationMinutes),
-            isActive,
+        const result = onSave(validation.service);
+        if (result?.ok === false) {
+            setErrors(result.errors || { submit: result.error || 'No se pudo guardar el servicio.' });
+        }
+    }
+
+    function clearError(field) {
+        setErrors((prev) => {
+            if (!prev[field] && !prev.submit) return prev;
+            const next = { ...prev };
+            delete next[field];
+            delete next.submit;
+            return next;
         });
     }
 
@@ -185,7 +147,10 @@ export function ServiceFormModal({
                             value={name}
                             aria-invalid={Boolean(errors.name)}
                             aria-describedby={errors.name ? 'service-name-error' : undefined}
-                            onChange={(event) => setName(event.target.value)}
+                            onChange={(event) => {
+                                setName(event.target.value);
+                                clearError('name');
+                            }}
                         />
                         {errors.name && (
                             <p id="service-name-error" className="service-field__error" role="alert">
@@ -203,7 +168,10 @@ export function ServiceFormModal({
                             className="service-field__textarea"
                             placeholder="Ej. Incluye cerquillo y barba, o detalles que verá el cliente."
                             value={description}
-                            onChange={(event) => setDescription(event.target.value)}
+                            onChange={(event) => {
+                                setDescription(event.target.value);
+                                clearError('description');
+                            }}
                         />
                     </div>
 
@@ -217,14 +185,17 @@ export function ServiceFormModal({
                                 type="number"
                                 min="1"
                                 max="100000"
-                                step="1"
-                                inputMode="numeric"
+                                step="0.01"
+                                inputMode="decimal"
                                 className={`service-field__input ${errors.price ? 'service-field__input--invalid' : ''}`}
                                 placeholder="Ej. 350"
                                 value={price}
                                 aria-invalid={Boolean(errors.price)}
                                 aria-describedby={errors.price ? 'service-price-error' : undefined}
-                                onChange={(event) => setPrice(event.target.value)}
+                                onChange={(event) => {
+                                    setPrice(event.target.value);
+                                    clearError('price');
+                                }}
                             />
                             {errors.price && (
                                 <p id="service-price-error" className="service-field__error" role="alert">
@@ -250,7 +221,10 @@ export function ServiceFormModal({
                                 aria-describedby={
                                     errors.durationMinutes ? 'service-duration-error' : undefined
                                 }
-                                onChange={(event) => setDurationMinutes(event.target.value)}
+                                onChange={(event) => {
+                                    setDurationMinutes(event.target.value);
+                                    clearError('durationMinutes');
+                                }}
                             />
                             {errors.durationMinutes && (
                                 <p
@@ -281,7 +255,10 @@ export function ServiceFormModal({
                                         type="button"
                                         aria-pressed={isSelected}
                                         className={`service-field__preset-btn ${isSelected ? 'service-field__preset-btn--selected' : ''}`}
-                                        onClick={() => setDurationMinutes(String(minutes))}
+                                        onClick={() => {
+                                            setDurationMinutes(String(minutes));
+                                            clearError('durationMinutes');
+                                        }}
                                     >
                                         {minutes} min
                                     </button>
@@ -294,10 +271,19 @@ export function ServiceFormModal({
                         <input
                             type="checkbox"
                             checked={isActive}
-                            onChange={(event) => setIsActive(event.target.checked)}
+                            onChange={(event) => {
+                                setIsActive(event.target.checked);
+                                clearError('isActive');
+                            }}
                         />
                         <span>Servicio activo (disponible para nuevas reservas)</span>
                     </label>
+
+                    {errors.submit && (
+                        <p className="service-field__error" role="alert">
+                            {errors.submit}
+                        </p>
+                    )}
 
                     <div className="service-modal__footer">
                         <button

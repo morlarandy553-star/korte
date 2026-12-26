@@ -1,23 +1,13 @@
-﻿import { useEffect, useRef, useState } from 'react';
-import {
-    normalizePhoneToE164,
-    sanitizePhoneTyping,
-    validatePhoneInput,
-} from '../../utils/phone';
+import { useEffect, useRef, useState } from 'react';
+import { findClientsByPhone, personNameKey, validateClientDetails, validateClientHistory } from '../../utils/clientIdentity';
+import { useBusinessToday } from '../../hooks/useBusinessClock';
 import './ClientFormModal.css';
 
-function getTodayISO() {
-    const now = new Date();
-    const year = now.getFullYear();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-}
-
-export function ClientFormModal({ isOpen, initialClient, onClose, onSave }) {
-    const today = getTodayISO();
+export function ClientFormModal({ isOpen, initialClient, clients, onSelectClient, onClose, onSave }) {
+    const today = useBusinessToday();
     const [name, setName] = useState(initialClient?.name || '');
     const [phone, setPhone] = useState(initialClient?.phone || '');
+    const [contactName, setContactName] = useState(initialClient?.contactName || '');
     const [visitsCount, setVisitsCount] = useState(
         String(initialClient?.visitsCount ?? 0)
     );
@@ -80,59 +70,26 @@ export function ClientFormModal({ isOpen, initialClient, onClose, onSave }) {
 
     if (!isOpen) return null;
 
-    function handlePhoneChange(event) {
-        setPhone(sanitizePhoneTyping(event.target.value));
-    }
-
-    function validate() {
-        const nextErrors = {};
-        const trimmedName = name.trim();
-        const parsedVisits = Number(visitsCount);
-        const phoneError = validatePhoneInput(phone);
-
-        if (trimmedName.length < 2) {
-            nextErrors.name = 'Escribe el nombre del cliente (mínimo 2 caracteres).';
-        }
-
-        if (phoneError) {
-            nextErrors.phone = phoneError;
-        }
-
-        if (!Number.isInteger(parsedVisits) || parsedVisits < 0) {
-            nextErrors.visitsCount =
-                'Las visitas deben ser un número entero mayor o igual a 0.';
-        }
-
-        if (lastVisit) {
-            if (lastVisit > today) {
-                nextErrors.lastVisit =
-                    'La fecha de última visita no puede ser posterior a hoy.';
-            } else if (Number.isInteger(parsedVisits) && parsedVisits === 0) {
-                nextErrors.lastVisit =
-                    'Un cliente con 0 visitas no puede tener una fecha de última visita.';
-            }
-        }
-
-        setErrors(nextErrors);
-        return Object.keys(nextErrors).length === 0;
-    }
+    const matches = findClientsByPhone(clients, phone).filter((client) => client.id !== initialClient?.id);
+    const possibleDuplicate = matches.some((client) => personNameKey(client.name) === personNameKey(name));
 
     function handleSubmit(event) {
         event.preventDefault();
-        if (!validate()) return;
+        const { client, errors: identityErrors } = validateClientDetails({ name, phone, contactName });
+        const { history, errors: historyErrors } = validateClientHistory(
+            { visitsCount, lastVisit, notes },
+            today
+        );
+        const nextErrors = { ...identityErrors, ...historyErrors };
 
-        const normalizedPhone = normalizePhoneToE164(phone);
-        if (!normalizedPhone) return;
+        setErrors(nextErrors);
+        if (Object.keys(nextErrors).length > 0) return;
 
-        const parsedVisits = Number(visitsCount);
-
-        onSave({
-            name: name.trim(),
-            phone: normalizedPhone,
-            visitsCount: parsedVisits,
-            lastVisit: parsedVisits === 0 ? '' : lastVisit,
-            notes: notes.trim(),
+        const result = onSave({
+            ...client,
+            ...history,
         });
+        if (result?.ok === false) setErrors(result.errors || { submit: result.error || 'No se pudo guardar la ficha.' });
     }
 
     const isEditing = Boolean(initialClient);
@@ -165,7 +122,7 @@ export function ClientFormModal({ isOpen, initialClient, onClose, onSave }) {
                 <form className="client-form" onSubmit={handleSubmit} noValidate>
                     <div className="client-field">
                         <label htmlFor="client-name" className="client-field__label">
-                            Nombre completo *
+                            Nombre de quien recibe el servicio *
                         </label>
                         <input
                             ref={nameInputRef}
@@ -187,7 +144,7 @@ export function ClientFormModal({ isOpen, initialClient, onClose, onSave }) {
 
                     <div className="client-field">
                         <label htmlFor="client-phone" className="client-field__label">
-                            Teléfono / WhatsApp *
+                            Teléfono / WhatsApp de contacto *
                         </label>
                         <input
                             id="client-phone"
@@ -202,7 +159,7 @@ export function ClientFormModal({ isOpen, initialClient, onClose, onSave }) {
                                     ? 'client-phone-hint client-phone-error'
                                     : 'client-phone-hint'
                             }
-                            onChange={handlePhoneChange}
+                            onChange={(event) => setPhone(event.target.value)}
                         />
                         <p id="client-phone-hint" className="client-field__hint">
                             Para RD escribe los 10 dígitos (ej. 8095551234). Para otros países
@@ -213,6 +170,26 @@ export function ClientFormModal({ isOpen, initialClient, onClose, onSave }) {
                                 {errors.phone}
                             </p>
                         )}
+                    </div>
+
+                    {matches.length > 0 && (
+                        <div className="client-field">
+                            <p className="client-field__hint">Fichas que comparten este teléfono</p>
+                            {matches.map((client) => (
+                                <button key={client.id} type="button" className="client-modal__btn" onClick={() => onSelectClient(client)}>
+                                    Abrir ficha de {client.name}{client.contactName && ` · Contacto: ${client.contactName}`}
+                                    {client.lastVisit && ` · Última visita: ${client.lastVisit}`}
+                                </button>
+                            ))}
+                            {possibleDuplicate && <p className="client-field__hint" role="status">Posible duplicado: ya existe una ficha con este nombre y teléfono.</p>}
+                        </div>
+                    )}
+
+                    <div className="client-field">
+                        <label htmlFor="client-contact-name" className="client-field__label">Nombre de contacto (opcional)</label>
+                        <input id="client-contact-name" className="client-field__input" value={contactName}
+                            aria-invalid={Boolean(errors.contactName)} onChange={(event) => setContactName(event.target.value)} />
+                        {errors.contactName && <p className="client-field__error" role="alert">{errors.contactName}</p>}
                     </div>
 
                     <div className="client-field">
@@ -279,6 +256,7 @@ export function ClientFormModal({ isOpen, initialClient, onClose, onSave }) {
                         />
                     </div>
 
+                    {errors.submit && <p className="client-field__error" role="alert">{errors.submit}</p>}
                     <div className="client-modal__footer">
                         <button
                             type="button"

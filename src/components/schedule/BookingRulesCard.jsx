@@ -1,11 +1,6 @@
-﻿import './BookingRulesCard.css';
-
-const BUFFER_OPTIONS = [
-    { value: 0, label: 'Sin margen (0 min)' },
-    { value: 5, label: '5 min' },
-    { value: 10, label: '10 min' },
-    { value: 15, label: '15 min' },
-];
+import { useState } from 'react';
+import { isValidManagementLead } from '../../utils/bookingManagement';
+import './BookingRulesCard.css';
 
 const LEAD_TIME_OPTIONS = [
     { value: 0, label: 'Al instante' },
@@ -14,7 +9,45 @@ const LEAD_TIME_OPTIONS = [
     { value: 120, label: '2 horas antes' },
 ];
 
-export function BookingRulesCard({ rules, onUpdateRules, onToggleEmergency }) {
+function ManagementPolicyFields({ cancelLeadMinutes, rescheduleLeadMinutes, onUpdateRules }) {
+    const [cancel, setCancel] = useState(String(cancelLeadMinutes));
+    const [reschedule, setReschedule] = useState(String(rescheduleLeadMinutes));
+    const [error, setError] = useState('');
+
+    function submit(event) {
+        event.preventDefault();
+        const cancelMinutes = Number(cancel);
+        const rescheduleMinutes = Number(reschedule);
+        if (!cancel.trim() || !reschedule.trim() || !isValidManagementLead(cancelMinutes) || !isValidManagementLead(rescheduleMinutes)) {
+            setError('Indica una anticipación entera y no negativa para ambas opciones.');
+            return;
+        }
+        const result = onUpdateRules({ cancelLeadMinutes: cancelMinutes, rescheduleLeadMinutes: rescheduleMinutes });
+        setError(result?.ok ? '' : result?.error || 'No se pudo guardar la anticipación de autogestión.');
+    }
+
+    return (
+        <form id="booking-management-policy" className="rules-group" onSubmit={submit} noValidate>
+            <h3 className="rules-group__label">Autogestión de reservas</h3>
+            <p className="rules-group__help">Los cambios se aplican a reservas nuevas. Con 0, la acción se permite hasta antes del inicio.</p>
+            <div className="emergency-box__note-group">
+                <label className="emergency-box__note-label" htmlFor="cancel-lead">Anticipación para cancelar (minutos)</label>
+                <input id="cancel-lead" className="emergency-box__note-input" type="number" min="0" step="1" required value={cancel} onChange={(event) => { setCancel(event.target.value); setError(''); }} />
+            </div>
+            <div className="emergency-box__note-group">
+                <label className="emergency-box__note-label" htmlFor="reschedule-lead">Anticipación para reprogramar (minutos)</label>
+                <input id="reschedule-lead" className="emergency-box__note-input" type="number" min="0" step="1" required value={reschedule} onChange={(event) => { setReschedule(event.target.value); setError(''); }} />
+            </div>
+            {error && <p className="day-row__error" role="alert">{error}</p>}
+            <button type="submit" className="rules-option-btn" disabled={cancel === String(cancelLeadMinutes) && reschedule === String(rescheduleLeadMinutes)}>
+                Guardar anticipación de autogestión
+            </button>
+        </form>
+    );
+}
+
+export function BookingRulesCard({ rules, onUpdateRules, onUpdateManagementPolicy, onToggleEmergency }) {
+    const { cancelLeadMinutes = 0, rescheduleLeadMinutes = 0 } = rules;
     return (
         <section className="rules-card" aria-labelledby="booking-rules-title">
             <div className="rules-card__header">
@@ -22,7 +55,7 @@ export function BookingRulesCard({ rules, onUpdateRules, onToggleEmergency }) {
                     Control y reglas de reserva
                 </h2>
                 <p className="rules-card__subtitle">
-                    Ajusta el estado inmediato de tu silla y los tiempos automáticos entre turnos.
+                    Pausa la agenda o ajusta la anticipación mínima para reservar.
                 </p>
             </div>
 
@@ -81,31 +114,6 @@ export function BookingRulesCard({ rules, onUpdateRules, onToggleEmergency }) {
             </div>
 
             <div className="rules-group">
-                <span id="buffer-group-label" className="rules-group__label">
-                    Margen entre citas (buffer)
-                </span>
-                <p className="rules-group__help">
-                    Tiempo automático que se bloquea después de cada corte para limpiar la estación.
-                </p>
-                <div className="rules-options" role="group" aria-labelledby="buffer-group-label">
-                    {BUFFER_OPTIONS.map((option) => {
-                        const isSelected = rules.bufferMinutes === option.value;
-                        return (
-                            <button
-                                key={option.value}
-                                type="button"
-                                aria-pressed={isSelected}
-                                className={`rules-option-btn ${isSelected ? 'rules-option-btn--selected' : ''}`}
-                                onClick={() => onUpdateRules({ bufferMinutes: option.value })}
-                            >
-                                {option.label}
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
-
-            <div className="rules-group">
                 <span id="lead-time-group-label" className="rules-group__label">
                     Anticipación mínima para agendar
                 </span>
@@ -133,6 +141,8 @@ export function BookingRulesCard({ rules, onUpdateRules, onToggleEmergency }) {
                     })}
                 </div>
             </div>
+            <ManagementPolicyFields key={`${cancelLeadMinutes}:${rescheduleLeadMinutes}`}
+                cancelLeadMinutes={cancelLeadMinutes} rescheduleLeadMinutes={rescheduleLeadMinutes} onUpdateRules={onUpdateManagementPolicy} />
         </section>
     );
 }

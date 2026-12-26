@@ -1,175 +1,32 @@
-﻿import './WeeklyScheduleCard.css';
+import { getDayScheduleValidationError } from '../../utils/availability';
+import './WeeklyScheduleCard.css';
 
-function getDayValidationError(day) {
-    if (!day.isOpen) return '';
-    if (day.closeTime <= day.openTime) {
-        return 'La hora de cierre debe ser posterior a la hora de apertura.';
-    }
-    if (day.hasBreak) {
-        if (day.breakEnd <= day.breakStart) {
-            return 'El fin del descanso debe ser posterior al inicio.';
-        }
-        if (day.breakStart <= day.openTime || day.breakEnd >= day.closeTime) {
-            return 'El descanso debe estar dentro de la jornada laboral.';
-        }
-    }
-    return '';
-}
-
-export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive }) {
-    const openDaysCount = schedule.filter((item) => item.isOpen).length;
-
-    return (
-        <section className="weekly-card" aria-labelledby="weekly-schedule-title">
-            <div className="weekly-card__header">
-                <div>
-                    <h2 id="weekly-schedule-title" className="weekly-card__title">
-                        Jornada semanal
-                    </h2>
-                    <p className="weekly-card__subtitle">
-                        Define tus días laborales, horario de atención y bloques de descanso.
-                    </p>
+export function WeeklyScheduleCard({ schedule, onUpdateDay, onCopyDayToActive, onSave, saving, error, dirty }) {
+    const openDaysCount = schedule.filter((day) => day.isOpen).length;
+    return <section className="weekly-card" aria-labelledby="weekly-schedule-title">
+        <div className="weekly-card__header"><div><h2 id="weekly-schedule-title" className="weekly-card__title">Jornada semanal</h2>
+            <p className="weekly-card__subtitle">Define tus días laborales, horario de atención y descansos.</p></div>
+            <button type="button" className="weekly-card__save" disabled={!dirty || saving} onClick={onSave}>{saving ? 'Guardando…' : 'Guardar horario'}</button>
+        </div>
+        {error && <div className="weekly-card__alert" role="alert">{error}</div>}
+        <div className="weekly-list">{schedule.map((day) => {
+            const validationError = getDayScheduleValidationError(day);
+            const errorId = `${day.key}-schedule-error`;
+            return <div key={day.key} className={`day-row ${day.isOpen ? '' : 'day-row--closed'} ${validationError ? 'day-row--invalid' : ''}`}>
+                <div className="day-row__top"><label className="day-row__toggle"><input type="checkbox" checked={day.isOpen} onChange={(event) => onUpdateDay(day.key, { isOpen: event.target.checked })}/><span className="day-row__day-name">{day.label}</span></label>
+                    {!day.isOpen ? <span className="day-row__closed-badge">Cerrado</span> : <div className="day-row__controls">
+                        {['openTime', 'closeTime'].map((field) => <label className="day-row__time-group" key={field}><span className="day-row__label">{field === 'openTime' ? 'Abre' : 'Cierra'}</span><input aria-label={`${field === 'openTime' ? 'Apertura' : 'Cierre'} ${day.label}`} type="time" className="day-row__time-input" value={day[field]} aria-invalid={Boolean(validationError)} aria-describedby={validationError ? errorId : undefined} onChange={(event) => onUpdateDay(day.key, { [field]: event.target.value })}/></label>)}
+                        {openDaysCount > 1 && <button type="button" className="weekly-card__copy-btn" onClick={() => onCopyDayToActive(day.key)}>Copiar a días activos</button>}
+                    </div>}
                 </div>
-            </div>
-
-            <div className="weekly-list">
-                {schedule.map((day) => {
-                    const error = getDayValidationError(day);
-                    const errorId = `${day.key}-schedule-error`;
-
-                    return (
-                        <div
-                            key={day.key}
-                            className={`day-row ${!day.isOpen ? 'day-row--closed' : ''} ${error ? 'day-row--invalid' : ''}`}
-                        >
-                            <div className="day-row__top">
-                                <label className="day-row__toggle">
-                                    <input
-                                        type="checkbox"
-                                        checked={day.isOpen}
-                                        onChange={(event) =>
-                                            onUpdateDay(day.key, { isOpen: event.target.checked })
-                                        }
-                                    />
-                                    <span className="day-row__day-name">{day.label}</span>
-                                </label>
-
-                                {!day.isOpen ? (
-                                    <span className="day-row__closed-badge">Cerrado</span>
-                                ) : (
-                                    <div className="day-row__controls">
-                                        <div className="day-row__time-group">
-                                            <label htmlFor={`${day.key}-open`} className="day-row__label">
-                                                Abre
-                                            </label>
-                                            <input
-                                                id={`${day.key}-open`}
-                                                type="time"
-                                                className="day-row__time-input"
-                                                value={day.openTime}
-                                                aria-invalid={Boolean(error)}
-                                                aria-describedby={error ? errorId : undefined}
-                                                onChange={(event) =>
-                                                    onUpdateDay(day.key, { openTime: event.target.value })
-                                                }
-                                            />
-                                        </div>
-
-                                        <div className="day-row__time-group">
-                                            <label htmlFor={`${day.key}-close`} className="day-row__label">
-                                                Cierra
-                                            </label>
-                                            <input
-                                                id={`${day.key}-close`}
-                                                type="time"
-                                                className="day-row__time-input"
-                                                value={day.closeTime}
-                                                aria-invalid={Boolean(error)}
-                                                aria-describedby={error ? errorId : undefined}
-                                                onChange={(event) =>
-                                                    onUpdateDay(day.key, { closeTime: event.target.value })
-                                                }
-                                            />
-                                        </div>
-
-                                        <button
-                                            type="button"
-                                            className={`day-row__break-toggle ${day.hasBreak ? 'day-row__break-toggle--active' : ''}`}
-                                            aria-pressed={day.hasBreak}
-                                            aria-label={
-                                                day.hasBreak
-                                                    ? `Quitar descanso del ${day.label.toLowerCase()}`
-                                                    : `Agregar descanso el ${day.label.toLowerCase()}`
-                                            }
-                                            onClick={() =>
-                                                onUpdateDay(day.key, { hasBreak: !day.hasBreak })
-                                            }
-                                        >
-                                            {day.hasBreak ? 'Descanso activo' : '+ Descanso'}
-                                        </button>
-
-                                        {openDaysCount > 1 && !error && (
-                                            <button
-                                                type="button"
-                                                className="weekly-card__copy-btn"
-                                                aria-label={`Aplicar horario de ${day.label.toLowerCase()} a todos los días activos`}
-                                                onClick={() => onCopyDayToActive(day.key)}
-                                            >
-                                                Aplicar a días activos
-                                            </button>
-                                        )}
-                                    </div>
-                                )}
-                            </div>
-
-                            {day.isOpen && day.hasBreak && (
-                                <div className="day-row__break-bar">
-                                    <span className="day-row__label">Bloque de descanso:</span>
-                                    <div className="day-row__time-group">
-                                        <label htmlFor={`${day.key}-break-start`} className="day-row__label">
-                                            Desde
-                                        </label>
-                                        <input
-                                            id={`${day.key}-break-start`}
-                                            type="time"
-                                            className="day-row__time-input"
-                                            value={day.breakStart}
-                                            aria-invalid={Boolean(error)}
-                                            aria-describedby={error ? errorId : undefined}
-                                            onChange={(event) =>
-                                                onUpdateDay(day.key, { breakStart: event.target.value })
-                                            }
-                                        />
-                                    </div>
-
-                                    <div className="day-row__time-group">
-                                        <label htmlFor={`${day.key}-break-end`} className="day-row__label">
-                                            Hasta
-                                        </label>
-                                        <input
-                                            id={`${day.key}-break-end`}
-                                            type="time"
-                                            className="day-row__time-input"
-                                            value={day.breakEnd}
-                                            aria-invalid={Boolean(error)}
-                                            aria-describedby={error ? errorId : undefined}
-                                            onChange={(event) =>
-                                                onUpdateDay(day.key, { breakEnd: event.target.value })
-                                            }
-                                        />
-                                    </div>
-                                </div>
-                            )}
-
-                            {error && (
-                                <p id={errorId} className="day-row__error" role="alert">
-                                    {error}
-                                </p>
-                            )}
-                        </div>
-                    );
-                })}
-            </div>
-        </section>
-    );
+                {day.isOpen && <div className="day-row__breaks"><div className="day-row__breaks-heading"><strong>Descansos</strong><button type="button" className="weekly-card__copy-btn" onClick={() => onUpdateDay(day.key, { breaks: [...day.breaks, { id: crypto.randomUUID(), startTime: '', endTime: '', label: '' }] })}>+ Añadir descanso</button></div>
+                    {day.breaks.map((brk, index) => <div className="day-row__break" key={brk.id}><label className="day-row__time-group"><span className="day-row__label">Desde</span><input aria-label={`Inicio descanso ${index + 1}, ${day.label}`} type="time" className="day-row__time-input" value={brk.startTime} aria-invalid={Boolean(validationError)} onChange={(event) => onUpdateDay(day.key, { breaks: day.breaks.map((item) => item.id === brk.id ? { ...item, startTime: event.target.value } : item) })}/></label>
+                        <label className="day-row__time-group"><span className="day-row__label">Hasta</span><input aria-label={`Fin descanso ${index + 1}, ${day.label}`} type="time" className="day-row__time-input" value={brk.endTime} aria-invalid={Boolean(validationError)} onChange={(event) => onUpdateDay(day.key, { breaks: day.breaks.map((item) => item.id === brk.id ? { ...item, endTime: event.target.value } : item) })}/></label>
+                        <label className="day-row__time-group day-row__break-label"><span className="day-row__label">Etiqueta (opcional)</span><input type="text" maxLength={60} className="day-row__text-input" aria-label={`Etiqueta descanso ${index + 1}, ${day.label}`} value={brk.label || ''} onChange={(event) => onUpdateDay(day.key, { breaks: day.breaks.map((item) => item.id === brk.id ? { ...item, label: event.target.value } : item) })}/></label>
+                        <button type="button" className="day-row__remove" aria-label={`Eliminar descanso ${index + 1} de ${day.label}`} onClick={() => onUpdateDay(day.key, { breaks: day.breaks.filter((item) => item.id !== brk.id) })}>Eliminar</button></div>)}
+                </div>}
+                {validationError && day.isOpen && <p id={errorId} className="day-row__error" role="alert">{day.label}: {validationError}</p>}
+            </div>;
+        })}</div>
+    </section>;
 }

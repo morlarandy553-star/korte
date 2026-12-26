@@ -1,4 +1,5 @@
-﻿import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { lazy, Suspense } from 'react';
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 import { ROUTES } from './constants/routes';
 import { KorteProvider } from './context/KorteContext';
 import { MainLayout } from './layouts/MainLayout';
@@ -11,15 +12,30 @@ import { Horarios } from './pages/Horarios';
 import { Estadisticas } from './pages/Estadisticas';
 import { Configuracion } from './pages/Configuracion';
 import { Reservar } from './pages/Reservar';
-import { DesignSystem } from './pages/DesignSystem';
+import { GestionarReserva } from './pages/GestionarReserva';
 import { NotFound } from './pages/NotFound';
+
+const DesignSystem = import.meta.env.DEV ? lazy(() => import('./pages/DesignSystem')) : null;
+
+function BusinessRoutes() {
+  return <KorteProvider><Outlet /></KorteProvider>;
+}
 
 export default function App() {
   return (
-    <KorteProvider>
-      <BrowserRouter>
-        <Routes>
+    <BrowserRouter>
+      <Routes>
+        {import.meta.env.DEV && (
+          <Route path={ROUTES.DESIGN_SYSTEM} element={
+            <Suspense fallback={<p role="status">Cargando sistema de diseño…</p>}>
+              <DesignSystem />
+            </Suspense>
+          } />
+        )}
+        <Route element={<BusinessRoutes />}>
           <Route path={ROUTES.RESERVAR} element={<Reservar />} />
+          <Route path={ROUTES.RESERVAR_BY_SLUG} element={<Reservar />} />
+          <Route path={ROUTES.GESTIONAR_RESERVA} element={<GestionarReserva />} />
 
           <Route element={<MainLayout />}>
             <Route path={ROUTES.ROOT} element={<Navigate to={ROUTES.INICIO} replace />} />
@@ -32,14 +48,10 @@ export default function App() {
             <Route path={ROUTES.ESTADISTICAS} element={<Estadisticas />} />
             <Route path={ROUTES.CONFIGURACION} element={<Configuracion />} />
 
-            {import.meta.env.DEV && (
-              <Route path={ROUTES.DESIGN_SYSTEM} element={<DesignSystem />} />
-            )}
-
             <Route path="*" element={<NotFound />} />
           </Route>
-        </Routes>
-      </BrowserRouter>
-    </KorteProvider>
+        </Route>
+      </Routes>
+    </BrowserRouter>
   );
 }

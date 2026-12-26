@@ -20,6 +20,14 @@ const ICON_ELEMENTS = {
       <path d="M8 13h2M14 13h2M8 17h2" />
     </>
   ),
+  bookings: (
+    <>
+      <path d="M8 4H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2" />
+      <rect x="8" y="2" width="8" height="4" rx="1.5" />
+      <path d="M8 11h.01M11.5 11H16M8 16h.01M11.5 16H16" />
+    </>
+  ),
+  chevronRight: <path d="m9 6 6 6-6 6" />,
   clients: (
     <>
       <circle cx="9" cy="8" r="3.25" />
@@ -61,6 +69,25 @@ const ICON_ELEMENTS = {
       <circle cx="10" cy="18" r="2" />
     </>
   ),
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1" />
+      <circle cx="12" cy="12" r="1" />
+      <circle cx="19" cy="12" r="1" />
+    </>
+  ),
+  appearance: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3v18a9 9 0 0 0 0-18Z" fill="currentColor" />
+    </>
+  ),
+  panel: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M9 4v16m7-11-3 3 3 3" />
+    </>
+  ),
   menu: (
     <>
       <path d="M4 7h16" />
@@ -85,6 +112,18 @@ const ICON_ELEMENTS = {
       <circle cx="12" cy="12" r="9" />
       <path d="M12 8v4.5" />
       <path d="M12 16h.01" />
+    </>
+  ),
+  lock: (
+    <>
+      <rect x="5" y="10" width="14" height="11" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
+    </>
+  ),
+  pause: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M10 8v8M14 8v8" />
     </>
   ),
   check: <path d="m5 12.5 4.5 4.5L19 7" />,
