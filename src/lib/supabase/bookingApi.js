@@ -327,17 +327,48 @@ export async function createPublicAppointment({
     }
 
     const row = Array.isArray(data) ? data[0] : data;
+    if (!row || typeof row !== 'object') {
+      return {
+        ok: false,
+        code: 'BOOKING_UNAVAILABLE',
+        error: 'El servidor no devolvió una confirmación válida de la cita.',
+      };
+    }
+
+    if (row.ok === false) {
+      return {
+        ok: false,
+        code: row.code || 'BOOKING_UNAVAILABLE',
+        error: row.error || row.message || 'No pudimos confirmar tu reserva. Verifica la hora o inténtalo más tarde.',
+      };
+    }
+
+    const appointmentId = row.appointment_id ?? row.id ?? row.appointment?.id ?? null;
+    const bookingGroupId = row.booking_group_id ?? row.appointment?.booking_group_id ?? null;
+    if (!appointmentId) {
+      return {
+        ok: false,
+        code: 'BOOKING_UNAVAILABLE',
+        error: 'No se recibió el identificador de la cita persistida en el servidor.',
+      };
+    }
+
+    const rawPriceCents = row.total_price_cents ?? row.appointment?.total_price_cents ?? row.price_cents ?? row.total_cents;
+    const parsedPriceCents =
+      rawPriceCents !== null && rawPriceCents !== undefined && rawPriceCents !== '' && Number.isFinite(Number(rawPriceCents))
+        ? Number(rawPriceCents)
+        : null;
+
     return {
       ok: true,
       data: row,
-      appointmentId: row?.appointment_id ?? row?.id ?? null,
-      managementToken: row?.management_token ?? row?.raw_token ?? row?.token ?? null,
-      startsAt: row?.starts_at ?? startsAtISO,
-      endsAt: row?.ends_at ?? null,
-      totalPriceCents: Number.isFinite(Number(row?.total_price_cents ?? row?.price_cents))
-        ? Number(row?.total_price_cents ?? row?.price_cents)
-        : null,
-      status: row?.status ?? 'confirmed',
+      appointmentId,
+      bookingGroupId,
+      managementToken: row.management_token ?? row.raw_token ?? row.token ?? null,
+      startsAt: row.starts_at ?? row.appointment?.starts_at ?? startsAtISO,
+      endsAt: row.ends_at ?? row.appointment?.ends_at ?? null,
+      totalPriceCents: parsedPriceCents,
+      status: row.status ?? row.appointment?.status ?? 'confirmed',
     };
   } catch {
     return {

@@ -277,8 +277,9 @@ function mapAppointmentRow(row, timeZone) {
   const durationMinutes = detailRows.length > 0 && !row.duration_minutes
     ? detailRows.reduce((sum, item) => sum + Number(item.duration_minutes || 0), 0)
     : Number(row.duration_minutes ?? 30);
-  const priceCents = Number.isFinite(Number(row.price_cents))
-    ? Number(row.price_cents)
+  const rawPriceCents = row.total_price_cents ?? row.price_cents;
+  const priceCents = rawPriceCents !== null && rawPriceCents !== undefined && Number.isFinite(Number(rawPriceCents))
+    ? Number(rawPriceCents)
     : detailRows.reduce((sum, item) => sum + Number(item.price_cents || 0), 0);
 
   return {
@@ -489,7 +490,7 @@ export async function saveAppointmentInDb(businessId, payload) {
       contact_name: payload.contactName || null,
       service_id: payload.serviceId,
       service_name: payload.serviceName,
-      price_cents: Math.round(Number(payload.price) * 100),
+      total_price_cents: Math.round(Number(payload.price) * 100),
       duration_minutes: Number(payload.durationMinutes),
       buffer_minutes: Number(payload.bufferMinutes ?? 0),
       starts_at: timestamps.startsAt,

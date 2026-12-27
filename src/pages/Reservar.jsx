@@ -626,37 +626,47 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
                     idempotencyKey: submissionId,
                 });
 
-                if (!remoteResult.ok) {
-                    if (remoteResult.code === 'SERVICE_UNAVAILABLE') {
+                if (!remoteResult?.ok || !remoteResult.appointmentId) {
+                    if (remoteResult?.code === 'SERVICE_UNAVAILABLE') {
                         setSelectedSlot(null);
                         setErrors({ service: remoteResult.error || SERVICE_UNAVAILABLE_MESSAGE });
-                    } else if (remoteResult.code === 'DUPLICATE_SUBMISSION') {
+                    } else if (remoteResult?.code === 'DUPLICATE_SUBMISSION') {
                         setErrors({ submit: remoteResult.error });
-                    } else if (remoteResult.code === 'SLOT_UNAVAILABLE') {
+                    } else if (remoteResult?.code === 'SLOT_UNAVAILABLE') {
                         refreshClock();
                         setSelectedSlot(null);
                         setErrors({ slot: remoteResult.error });
                     } else {
                         refreshClock();
-                        setErrors({ submit: remoteResult.error });
+                        setErrors({
+                            submit: remoteResult?.error || 'No pudimos confirmar tu reserva en el servidor. Inténtalo de nuevo.',
+                        });
                     }
                     return;
                 }
+
+                const expectedPrice = isGroup
+                    ? totalGroupPrice
+                    : Number(selection.accepted?.price ?? totalGroupPrice ?? 0);
+                const resolvedPrice =
+                    remoteResult.totalPriceCents !== null &&
+                    (remoteResult.totalPriceCents > 0 || expectedPrice === 0)
+                        ? remoteResult.totalPriceCents / 100
+                        : expectedPrice;
 
                 setErrors({});
                 setReceiptPayment(null);
                 setManagementToken(remoteResult.managementToken ?? null);
                 setConfirmedBooking({
-                    id: remoteResult.appointmentId || submissionId,
+                    id: remoteResult.appointmentId,
+                    ...(remoteResult.bookingGroupId ? { bookingGroupId: remoteResult.bookingGroupId } : {}),
                     serviceName: isGroup
                         ? memberStates.map((member) => member.accepted?.serviceName).filter(Boolean).join(' + ')
                         : selection.accepted.serviceName,
                     date: selectedDate,
                     startTime: effectiveSelectedTime,
                     durationMinutes: memberDurations.reduce((sum, minutes) => sum + minutes, 0),
-                    price: remoteResult.totalPriceCents !== null
-                        ? remoteResult.totalPriceCents / 100
-                        : totalGroupPrice,
+                    price: resolvedPrice,
                     clientName: primaryCheck.client.name,
                     clientPhone: primaryCheck.client.phone,
                     contactName: primaryCheck.client.contactName,
