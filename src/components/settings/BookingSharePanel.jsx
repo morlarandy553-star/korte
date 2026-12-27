@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BookingQr } from './BookingQr';
 import { buildBookingUrl } from '../../constants/routes';
+import { isSupabaseConfigured } from '../../lib/supabase/client';
 import { validateShopSlug } from '../../utils/shopProfile';
 import {
     BOOKING_MESSAGE_MAX_LENGTH,
@@ -17,6 +18,8 @@ export function BookingSharePanel({ slug }) {
     const bookingUrl = buildBookingUrl(window.location.origin, slug);
     const message = buildBookingShareMessage(bookingUrl, introduction);
     const hasSavedSlug = validateShopSlug(slug, { required: true }).valid;
+    const isRemoteEnvironment = isSupabaseConfigured && import.meta.env.MODE !== 'test';
+    const shareBlocked = isRemoteEnvironment && !hasSavedSlug;
     const currentCopy = copyResult?.value === (copyResult?.kind === 'link' ? bookingUrl : message)
         ? copyResult
         : null;
@@ -37,23 +40,33 @@ export function BookingSharePanel({ slug }) {
     return (
         <section className="config-card" aria-labelledby="config-link-heading">
             <h2 id="config-link-heading" className="config-card__title">Enlace de reservas</h2>
-            <code className="config-url-box">{bookingUrl}</code>
-            {!hasSavedSlug && (
-                <p className="config-field__hint">
-                    Guarda un identificador público para personalizar el enlace. Ahora se usa la ruta compatible /reservar.
+            {shareBlocked ? (
+                <p className="config-alert" role="alert">
+                    Aún no has guardado un identificador público (slug). Guárdalo en el formulario de Perfil público para activar tu enlace de reservas.
                 </p>
+            ) : (
+                <>
+                    <code className="config-url-box">{bookingUrl}</code>
+                    {!hasSavedSlug && (
+                        <p className="config-field__hint">
+                            Guarda un identificador público para personalizar el enlace. Ahora se usa la ruta compatible /reservar.
+                        </p>
+                    )}
+                </>
             )}
             <p className="config-field__hint">
                 En localhost, el enlace solo abre en el dispositivo que ejecuta Korte. Una dirección de red local requiere acceso a esa red.
                 En el modo local, el perfil y la agenda se guardan en este navegador y no se comparten con otros dispositivos.
             </p>
             <div className="config-card__actions">
-                <button type="button" className="config-btn config-btn--secondary" disabled={copying} onClick={() => copy('link', bookingUrl)}>
+                <button type="button" className="config-btn config-btn--secondary" disabled={copying || shareBlocked} onClick={() => copy('link', bookingUrl)}>
                     Copiar enlace público
                 </button>
-                <a href={bookingUrl} target="_blank" rel="noopener noreferrer" className="config-btn config-btn--secondary config-btn--link">
-                    Ver perfil público
-                </a>
+                {!shareBlocked && (
+                    <a href={bookingUrl} target="_blank" rel="noopener noreferrer" className="config-btn config-btn--secondary config-btn--link">
+                        Ver perfil público
+                    </a>
+                )}
             </div>
             <div className="config-field">
                 <label htmlFor="booking-share-message" className="config-field__label">Mensaje de reservas</label>

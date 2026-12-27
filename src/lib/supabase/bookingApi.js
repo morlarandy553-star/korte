@@ -23,6 +23,15 @@ function normalizeServiceRow(item) {
     price,
     durationMinutes,
     isActive: item.is_active !== false && item.isActive !== false,
+    ...(item.is_combo !== undefined || item.isCombo !== undefined
+      ? { isCombo: Boolean(item.is_combo ?? item.isCombo) }
+      : {}),
+    ...(Array.isArray(item.includes_service_ids ?? item.includesServiceIds)
+      ? { includesServiceIds: item.includes_service_ids ?? item.includesServiceIds }
+      : {}),
+    ...(Array.isArray(item.conflicts_with ?? item.conflictsWith)
+      ? { conflictsWith: item.conflicts_with ?? item.conflictsWith }
+      : {}),
   };
 }
 
@@ -176,7 +185,8 @@ function normalizePublicProfilePayload(rawRow, fallbackSlug) {
  * el RPC `get_public_business_profile(p_slug)`.
  */
 export async function fetchPublicBusinessProfile(slug) {
-  const slugCheck = validateShopSlug(slug, { required: true });
+  const normalizedSlug = typeof slug === 'string' ? slug.trim().toLowerCase() : '';
+  const slugCheck = validateShopSlug(normalizedSlug, { required: true });
   if (!slugCheck.valid) {
     return {
       ok: false,

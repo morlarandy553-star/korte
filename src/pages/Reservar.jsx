@@ -138,8 +138,11 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         integrity,
     } = useKorte();
 
-    const effectiveSlug = slugProp !== undefined ? slugProp : routeParams.slug;
-    const useRemoteSupabase = isSupabaseConfigured && Boolean(effectiveSlug);
+    const rawSlug = slugProp !== undefined ? slugProp : routeParams.slug;
+    const effectiveSlug = typeof rawSlug === 'string' ? rawSlug.trim().toLowerCase() : rawSlug;
+    const isRemoteEnvironment = isSupabaseConfigured && import.meta.env.MODE !== 'test';
+    const useRemoteSupabase = isRemoteEnvironment && Boolean(effectiveSlug);
+    const missingRemoteSlug = isRemoteEnvironment && !effectiveSlug;
 
     const [remoteState, setRemoteState] = useState(() => ({
         fetchedSlug: null,
@@ -236,6 +239,21 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
 
     function markImageBroken(url) {
         setBrokenImages((prev) => ({ ...prev, [url]: true }));
+    }
+
+    if (missingRemoteSlug) {
+        return (
+            <div className="reservar-shell">
+                <main className="reservar-container">
+                    <section className="reservar-empty" role="alert">
+                        <h1 className="reservar-brand__title">Enlace de reservas incompleto</h1>
+                        <p className="reservar-brand__subtitle">
+                            Solicita a tu barbería el enlace directo con su identificador (por ejemplo, /reservar/nombre-barberia).
+                        </p>
+                    </section>
+                </main>
+            </div>
+        );
     }
 
     if (effectiveIsLoading) {
@@ -1155,6 +1173,11 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
                                         <strong>{currentTerms.serviceName}</strong> · Duración total:{' '}
                                         <strong>{currentTerms.durationMinutes} min</strong> · Total:{' '}
                                         <strong>{formatPriceRD(currentTerms.price)}</strong>
+                                    </p>
+                                )}
+                                {selection.selectionMessage && (
+                                    <p className="reservar-card__note" role="status">
+                                        {selection.selectionMessage}
                                     </p>
                                 )}
                             </>

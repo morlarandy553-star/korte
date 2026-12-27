@@ -137,6 +137,9 @@ function mapServiceRow(row) {
     price: Number.isFinite(Number(row.price_cents)) ? Number(row.price_cents) / 100 : Number(row.price ?? 0),
     durationMinutes: Number(row.duration_minutes ?? 30),
     isActive: row.is_active !== false,
+    ...(row.is_combo !== undefined ? { isCombo: Boolean(row.is_combo) } : {}),
+    ...(Array.isArray(row.includes_service_ids) ? { includesServiceIds: row.includes_service_ids } : {}),
+    ...(Array.isArray(row.conflicts_with) ? { conflictsWith: row.conflicts_with } : {}),
   };
 }
 

@@ -103,10 +103,10 @@ describe('AppointmentFormModal', () => {
             },
         });
 
-        const serviceField = container.querySelector('#appt-service');
-        expect(serviceField.tagName).toBe('SELECT');
-        expect(serviceField.disabled).toBe(false);
-        expect(serviceField.value).toBe('srv-barba');
+        const serviceGroup = container.querySelector('#appt-service');
+        expect(serviceGroup.getAttribute('role')).toBe('group');
+        const barbaCheckbox = serviceGroup.querySelector('input[data-service-id="srv-barba"]');
+        expect(barbaCheckbox.checked).toBe(true);
         expect(container.textContent).not.toContain('NaN');
         expect(container.textContent).not.toContain('undefined');
 
@@ -403,7 +403,7 @@ describe('AppointmentFormModal', () => {
             },
         });
 
-        const extraCheckbox = container.querySelector('input[data-extra-service-id="srv-barba"]');
+        const extraCheckbox = container.querySelector('input[data-service-id="srv-barba"]');
         expect(extraCheckbox).not.toBeNull();
         act(() => {
             extraCheckbox.click();
@@ -454,5 +454,45 @@ describe('AppointmentFormModal', () => {
         submitForm();
         expect(onSave).toHaveBeenCalledTimes(3);
         expect(onSave.mock.calls[2][0].idempotencyKey).not.toBe(firstKey);
+    });
+
+    it('evita doble cobro al marcar un combo (Corte adultos -> Corte + Barba)', () => {
+        const onSave = vi.fn();
+        const presetDate = getFutureDateISO(4);
+
+        renderModal({
+            mode: 'create',
+            onSave,
+            services: [
+                ...catalogServices,
+                {
+                    id: 'srv-combo',
+                    name: 'Corte + Barba',
+                    price: 750,
+                    durationMinutes: 45,
+                    isActive: true,
+                },
+            ],
+            initialData: {
+                date: presetDate,
+                startTime: '10:00',
+            },
+        });
+
+        const comboCheckbox = container.querySelector('input[data-service-id="srv-combo"]');
+        const adultosCheckbox = container.querySelector('input[data-service-id="srv-adultos"]');
+        expect(adultosCheckbox.checked).toBe(true);
+
+        act(() => {
+            comboCheckbox.click();
+        });
+
+        expect(adultosCheckbox.checked).toBe(false);
+        expect(comboCheckbox.checked).toBe(true);
+        const summary = container.querySelector('[data-testid="appt-accumulated-summary"]');
+        expect(summary.textContent).toContain('Corte + Barba');
+        expect(summary.textContent).toContain('750');
+        expect(summary.textContent).toContain('45 min');
+        expect(summary.textContent).not.toContain('1,250');
     });
 });

@@ -211,11 +211,11 @@ export function AppointmentFormModal({
         : currentTerms?.serviceId
             ? [currentTerms.serviceId]
             : [];
-    const primaryServiceId = selectedIds[0] ?? '';
-    const selectedService = currentTerms && offeredServices.find((service) => service.id === primaryServiceId);
-    const extraServiceCandidates = !isRescheduling && primaryServiceId
-        ? activeServices.filter((service) => service.id !== primaryServiceId)
-        : [];
+    const hasSelectedServices = selectedIds.length > 0;
+    const allSelectedFitOffered = selectedIds.every((id) =>
+        offeredServices.some((service) => service.id === id)
+    );
+    const selectedService = Boolean(currentTerms && hasSelectedServices && allSelectedFitOffered);
     const resolvedPrice = isRescheduling ? historicalPrice : currentTerms?.price ?? null;
     const resolvedDuration = isRescheduling ? historicalDuration : currentTerms?.durationMinutes ?? null;
     const phoneOptional = isRescheduling ? initialIsWalkIn : isWalkIn;
@@ -237,6 +237,7 @@ export function AppointmentFormModal({
         (clientChoice?.clientId || (matches.length > 0 && !clientChoice?.createNewClient));
     const catalogError = (selection.unavailable && SERVICE_UNAVAILABLE_MESSAGE) ||
         (!activeServices.length && 'No hay servicios activos para agendar.') ||
+        (!hasSelectedServices && 'Selecciona al menos un servicio.') ||
         (selection.needsReview && SERVICE_TERMS_CHANGED_MESSAGE) ||
         (slotLocked && !selectedService && 'Elige otro servicio o cambia la fecha u hora.');
     const serviceError = isRescheduling
@@ -289,13 +290,7 @@ export function AppointmentFormModal({
         setErrors((previous) => ({ ...previous, submit: '' }));
     }
 
-    function chooseService(serviceId) {
-        if (!slotLocked && serviceId !== primaryServiceId) setStartTime('');
-        selection.selectService(serviceId);
-        setErrors({});
-    }
-
-    function toggleExtraService(serviceId) {
+    function toggleServiceOption(serviceId) {
         if (!slotLocked) setStartTime('');
         selection.toggleService(serviceId);
         setErrors({});
@@ -304,8 +299,8 @@ export function AppointmentFormModal({
     function acceptUpdatedServiceTerms() {
         if (typeof selection.acceptCurrentTerms === 'function') {
             selection.acceptCurrentTerms();
-        } else if (primaryServiceId) {
-            selection.selectService(primaryServiceId);
+        } else if (selectedIds[0]) {
+            selection.selectService(selectedIds[0]);
         }
         setErrors({});
     }
@@ -562,9 +557,9 @@ export function AppointmentFormModal({
                     </div>
 
                     <div className="appointment-field">
-                        <label htmlFor="appt-service" className="appointment-field__label">
-                            Servicio *
-                        </label>
+                        <span id="appt-service-label" className="appointment-field__label">
+                            Servicios *
+                        </span>
                         {block && <span className="appointment-field__hint">
                             Los servicios disponibles dependen de la hora que elijas en este bloque.
                         </span>}
@@ -573,6 +568,7 @@ export function AppointmentFormModal({
                                 id="appt-service"
                                 type="text"
                                 className="appointment-field__input"
+                                aria-labelledby="appt-service-label"
                                 aria-invalid={Boolean(serviceError)}
                                 aria-describedby={
                                     serviceError ? 'appt-service-error' : undefined
@@ -582,51 +578,36 @@ export function AppointmentFormModal({
                                 readOnly
                             />
                         ) : (
-                            <select
-                                id="appt-service"
-                                className="appointment-field__input"
-                                value={selectedService?.id || ''}
-                                aria-required="true"
-                                aria-invalid={Boolean(serviceError)}
-                                aria-describedby={
-                                    serviceError ? 'appt-service-error' : undefined
-                                }
-                                onChange={(event) => chooseService(event.target.value)}
-                            >
-                                {!selectedService && <option value="" disabled>Selecciona un servicio</option>}
-                                {offeredServices.map((srv) => (
-                                    <option key={srv.id} value={srv.id}>
-                                        {srv.name} — {formatPriceRD(srv.price)} ({srv.durationMinutes} min)
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-                        {!isRescheduling && extraServiceCandidates.length > 0 && (
                             <div
+                                id="appt-service"
                                 className="appointment-extra-services"
                                 role="group"
-                                aria-label="Servicios adicionales para combinar"
+                                aria-labelledby="appt-service-label"
+                                aria-invalid={Boolean(serviceError)}
+                                aria-describedby={serviceError ? 'appt-service-error' : undefined}
                             >
-                                <span className="appointment-extra-services__title">
-                                    Combinar servicios adicionales (opcional)
-                                </span>
-                                {extraServiceCandidates.map((srv) => {
-                                    const checkedExtra = selectedIds.includes(srv.id);
+                                {(slotLocked ? offeredServices : activeServices).map((srv) => {
+                                    const isChecked = selectedIds.includes(srv.id);
                                     return (
                                         <label key={srv.id} className="appointment-extra-services__item">
                                             <input
                                                 type="checkbox"
-                                                data-extra-service-id={srv.id}
-                                                checked={checkedExtra}
-                                                onChange={() => toggleExtraService(srv.id)}
+                                                data-service-id={srv.id}
+                                                checked={isChecked}
+                                                onChange={() => toggleServiceOption(srv.id)}
                                             />
                                             <span>
-                                                {srv.name} — +{formatPriceRD(srv.price)} (+{srv.durationMinutes} min)
+                                                {srv.name} — {formatPriceRD(srv.price)} ({srv.durationMinutes} min)
                                             </span>
                                         </label>
                                     );
                                 })}
                             </div>
+                        )}
+                        {selection.selectionMessage && (
+                            <p className="appointment-field__hint" role="status">
+                                {selection.selectionMessage}
+                            </p>
                         )}
                         {serviceError && (
                             <span id="appt-service-error" className="appointment-field__error" role="alert">{serviceError}</span>

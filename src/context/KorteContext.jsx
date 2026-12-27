@@ -259,13 +259,13 @@ function sanitizeBlockedDates(rawBlocks) {
 
 function buildDefaultState() {
   return {
-    shop: DEFAULT_SHOP,
+    shop: isRemoteMode ? { ...DEFAULT_SHOP, name: '', slug: '', photos: [] } : DEFAULT_SHOP,
     paymentSettings: DEFAULT_PAYMENT_SETTINGS,
-    services: DEFAULT_SERVICES,
+    services: isRemoteMode ? [] : DEFAULT_SERVICES,
     schedule: DEFAULT_SCHEDULE,
     rules: DEFAULT_RULES,
     blockedDates: [],
-    clients: DEFAULT_CLIENTS,
+    clients: isRemoteMode ? [] : DEFAULT_CLIENTS,
     appointments: [],
   };
 }

@@ -153,7 +153,7 @@ describe('Calendario con el motor de reservas', () => {
         expect(bookButton('11:30')).not.toBeNull();
 
         openBlock('09:30');
-        expect([...host.querySelectorAll('#appt-service option')].map((item) => item.value)).toEqual(['25']);
+        expect([...host.querySelectorAll('#appt-service input[type="checkbox"]')].map((item) => item.dataset.serviceId)).toEqual(['25']);
         expect(host.querySelector('#appt-date').readOnly).toBe(true);
         expect(host.querySelector('#appt-start-time').tagName).toBe('SELECT');
         expect(host.querySelector('#appt-start-time').value).toBe('09:30');
@@ -292,12 +292,11 @@ describe('Calendario con el motor de reservas', () => {
         mount({ services: [service(30), service(25)] });
         openBlock('09:30');
         setField('#appt-client-name', 'Cliente');
-        expect(host.querySelector('#appt-service').value).toBe('30');
+        expect(host.querySelector('#appt-service input[data-service-id="30"]').checked).toBe(true);
         act(() => context.updateService('30', { durationMinutes: 35 }));
 
         expect(host.querySelector('#appt-client-name').value).toBe('Cliente');
-        expect([...host.querySelectorAll('#appt-service option')].map((item) => item.value)).toEqual(['', '25']);
-        expect(host.querySelector('#appt-service').value).toBe('');
+        expect([...host.querySelectorAll('#appt-service input[type="checkbox"]')].map((item) => item.dataset.serviceId)).toEqual(['25']);
         expect(host.querySelector('[role="dialog"] button[type="submit"]').disabled).toBe(true);
     });
 
@@ -328,7 +327,7 @@ describe('Calendario con el motor de reservas', () => {
         setField('#appt-client-phone', '8095550123');
         expect(submit.disabled).toBe(false);
 
-        setField('#appt-service', '45');
+        act(() => host.querySelector('#appt-service input[data-service-id="45"]').click());
         expect(offeredTimes()).toEqual(context.getSlotsForDate(date, 45).slots);
         expect(offeredTimes()).not.toContain('09:30');
         expect(submit.disabled).toBe(true);
@@ -516,21 +515,21 @@ describe('Calendario con el motor de reservas', () => {
 
         const publicForm = host.querySelector('.reservar-form');
         const publicSelection = () => publicForm.querySelector('.reservar-service-option[aria-checked="true"]');
-        expect(host.querySelector('#appt-service').value).toBe('');
+        expect(host.querySelector('#appt-service input:checked')).toBeNull();
         expect(publicSelection()).toBeNull();
         expect(publicForm.textContent).toContain('El servicio seleccionado ya no está disponible');
         expect(host.querySelector('#appt-client-name').value).toBe('Ana');
         expect(host.querySelector('#pub-client-name').value).toBe('Luis');
         expect(host.querySelector('#pub-client-notes').value).toBe('Mis notas');
         act(() => { context.toggleServiceActive('30'); });
-        expect(host.querySelector('#appt-service').value).toBe('');
+        expect(host.querySelector('#appt-service input:checked')).toBeNull();
         expect(publicSelection()).toBeNull();
         expect(context.appointments).toEqual([]);
 
-        setField('#appt-service', '20');
+        act(() => host.querySelector('#appt-service input[data-service-id="20"]').click());
         const alternative = [...publicForm.querySelectorAll('.reservar-service-option')].find((button) => button.textContent.includes('Corte 20'));
         act(() => alternative.click());
-        expect(host.querySelector('#appt-service').value).toBe('20');
+        expect(host.querySelector('#appt-service input[data-service-id="20"]').checked).toBe(true);
         expect(publicSelection()).toBe(alternative);
     });
 
@@ -743,10 +742,10 @@ describe('Calendario con el motor de reservas', () => {
         const button = host.querySelector('.agenda-free button');
         expect(blockOptions(button)).toEqual(['09:00', '09:30']);
         act(() => button.click());
-        expect(host.querySelector('#appt-service').value).toBe('60');
+        expect(host.querySelector('#appt-service input[data-service-id="60"]').checked).toBe(true);
         setField('#appt-start-time', '09:30');
-        expect(host.querySelector('#appt-service option[value="60"]')).toBeNull();
-        setField('#appt-service', '25');
+        expect(host.querySelector('#appt-service input[data-service-id="60"]')).toBeNull();
+        act(() => host.querySelector('#appt-service input[data-service-id="25"]').click());
         setField('#appt-client-name', 'Cliente del bloque');
         setField('#appt-client-phone', '8095550130');
         clickButton('Agendar cita');
@@ -857,7 +856,7 @@ describe('Calendario con el motor de reservas', () => {
         expect(services.textContent).toContain('Corte 25');
         expect(services.textContent).not.toContain('Corte 60');
         openBlock('09:30');
-        expect(host.querySelector('#appt-service').value).toBe('25');
+        expect(host.querySelector('#appt-service input[data-service-id="25"]').checked).toBe(true);
         expect(host.querySelector('#appt-start-time').value).toBe('09:30');
     });
 

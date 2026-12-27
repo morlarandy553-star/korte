@@ -3,6 +3,7 @@ import {
     combineSelectedServicesTerms,
     getAppointmentServiceTerms,
     matchesAppointmentServiceTerms,
+    resolveServiceSelection,
 } from '../utils/appointmentService';
 
 function buildInitialItems(initialService) {
@@ -18,6 +19,7 @@ export function useAppointmentService(activeServices, initialService, resetKey) 
         resetKey,
         items: buildInitialItems(initialService),
         unavailable: false,
+        message: '',
     }));
 
     const activeSelection = selection.resetKey === resetKey
@@ -26,6 +28,7 @@ export function useAppointmentService(activeServices, initialService, resetKey) 
             resetKey,
             items: buildInitialItems(initialService),
             unavailable: false,
+            message: '',
         };
 
     const acceptedItems = activeSelection.items;
@@ -45,7 +48,7 @@ export function useAppointmentService(activeServices, initialService, resetKey) 
     }
 
     function clearUnavailable() {
-        setSelection({ resetKey, items: [], unavailable: true });
+        setSelection({ resetKey, items: [], unavailable: true, message: '' });
     }
 
     if (acceptedItems.length > 0 && missingAny) {
@@ -65,47 +68,35 @@ export function useAppointmentService(activeServices, initialService, resetKey) 
             : null;
         const primaryTerms = getAppointmentServiceTerms(found);
         if (!primaryTerms) {
-            setSelection({ resetKey, items: [], unavailable: true });
+            setSelection({ resetKey, items: [], unavailable: true, message: '' });
             return;
         }
-        const preservedExtras = acceptedItems
-            .slice(1)
-            .filter((item) => item.serviceId !== serviceId)
-            .map((item) => {
-                const activeExtra = activeServices.find((srv) => srv?.id === item.serviceId);
-                return getAppointmentServiceTerms(activeExtra);
-            })
-            .filter(Boolean);
         setSelection({
             resetKey,
-            items: [primaryTerms, ...preservedExtras],
+            items: [primaryTerms],
             unavailable: false,
+            message: '',
         });
     }
 
     function toggleService(serviceId) {
-        const exists = acceptedItems.some((item) => item.serviceId === serviceId);
-        if (exists) {
-            const nextItems = acceptedItems.filter((item) => item.serviceId !== serviceId);
-            setSelection({
-                resetKey,
-                items: nextItems,
-                unavailable: false,
-            });
+        const currentIds = acceptedItems.map((item) => item.serviceId);
+        const resolved = resolveServiceSelection(currentIds, serviceId, activeServices);
+        const nextItems = resolved.selectedIds
+            .map((id) => activeServices.find((srv) => srv?.id === id))
+            .map(getAppointmentServiceTerms)
+            .filter(Boolean);
+
+        if (resolved.selectedIds.length > 0 && nextItems.length === 0) {
+            setSelection({ resetKey, items: acceptedItems, unavailable: true, message: '' });
             return;
         }
-        const found = Array.isArray(activeServices)
-            ? activeServices.find((service) => service?.id === serviceId)
-            : null;
-        const addedTerms = getAppointmentServiceTerms(found);
-        if (!addedTerms) {
-            setSelection({ resetKey, items: acceptedItems, unavailable: true });
-            return;
-        }
+
         setSelection({
             resetKey,
-            items: [...acceptedItems, addedTerms],
+            items: nextItems,
             unavailable: false,
+            message: resolved.message,
         });
     }
 
@@ -115,6 +106,7 @@ export function useAppointmentService(activeServices, initialService, resetKey) 
             resetKey,
             items: resolvedCurrentItems,
             unavailable: false,
+            message: '',
         });
     }
 
@@ -122,6 +114,7 @@ export function useAppointmentService(activeServices, initialService, resetKey) 
         accepted,
         current,
         selectedIds: !missingAny ? acceptedItems.map((item) => item.serviceId) : [],
+        selectionMessage: activeSelection.message || '',
         unavailable: activeSelection.unavailable || Boolean(acceptedItems.length > 0 && missingAny),
         needsReview: Boolean(current && accepted && !matchesAppointmentServiceTerms(accepted, current)),
         selectService,

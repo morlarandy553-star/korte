@@ -88,9 +88,10 @@ it('usa horarios reales y guarda una sola vez con ficha compartida, incluso al r
     expect(find('.inicio-availability summary').textContent).toContain('9:30 a. m.');
     expect(find('.inicio-availability li').textContent).toBe('9:30 a. m. · Barba');
     act(() => create().click());
-    expect(find('#appt-service option[value="off"]')).toBeNull();
+    expect(find('#appt-service input[data-service-id="off"]')).toBeNull();
     expect(find('#appt-start-time option[value="09:30"]')).toBeNull();
-    change('#appt-service', 'short');
+    act(() => find('#appt-service input[data-service-id="full"]').click());
+    act(() => find('#appt-service input[data-service-id="short"]').click());
     for (const time of ['09:00', '10:00', '10:30', '11:00', '11:30']) {
         expect(find(`#appt-start-time option[value="${time}"]`)).toBeNull();
     }

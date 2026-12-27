@@ -4,6 +4,8 @@ import { AppointmentCard } from '../components/appointments/AppointmentCard';
 import { AppointmentFormModal } from '../components/appointments/AppointmentFormModal';
 import { PaymentManagement } from '../components/appointments/PaymentManagement';
 import { buildBookingUrl } from '../constants/routes';
+import { isSupabaseConfigured } from '../lib/supabase/client';
+import { validateShopSlug } from '../utils/shopProfile';
 import { useKorte } from '../context/useKorte';
 import { useBusinessNow } from '../hooks/useBusinessClock';
 import { getTodayISO } from '../utils/businessTime';
@@ -190,6 +192,13 @@ export function Citas() {
     }
 
     async function handleCopyBookingLink() {
+        const isRemoteEnvironment = isSupabaseConfigured && import.meta.env.MODE !== 'test';
+        if (isRemoteEnvironment && !validateShopSlug(shop?.slug, { required: true }).valid) {
+            setFeedback('');
+            setActionError('Configura tu identificador público (slug) en Configuración para compartir tu enlace.');
+            return;
+        }
+        setActionError('');
         const bookingUrl = buildBookingUrl(window.location.origin, shop?.slug);
         try {
             await navigator.clipboard.writeText(bookingUrl);
@@ -200,6 +209,12 @@ export function Citas() {
     }
 
     async function handleCopyWhatsAppInfo() {
+        const isRemoteEnvironment = isSupabaseConfigured && import.meta.env.MODE !== 'test';
+        if (isRemoteEnvironment && !validateShopSlug(shop?.slug, { required: true }).valid) {
+            setFeedback('');
+            setActionError('Configura tu identificador público (slug) en Configuración antes de compartir por WhatsApp.');
+            return;
+        }
         if (activeServices.length === 0) {
             setFeedback('');
             setActionError('No hay servicios activos disponibles para compartir en WhatsApp.');

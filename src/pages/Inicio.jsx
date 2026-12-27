@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { buildBookingUrl, ROUTES } from '../constants/routes';
+import { isSupabaseConfigured } from '../lib/supabase/client';
+import { validateShopSlug } from '../utils/shopProfile';
 import { AppIcon } from '../components/icons/AppIcon';
 import { CreateAction } from '../components/ui/PageHeader';
 import { AppointmentFormModal } from '../components/appointments/AppointmentFormModal';
@@ -44,7 +46,15 @@ function Interval({ item }) {
 
 function Header({ shop, today, booking, onCreate }) {
     const [feedback, setFeedback] = useState(null);
+    const isRemoteEnvironment = isSupabaseConfigured && import.meta.env.MODE !== 'test';
+    const hasConfiguredSlug = validateShopSlug(shop?.slug, { required: true }).valid;
     async function copyLink() {
+        if (isRemoteEnvironment && !hasConfiguredSlug) {
+            setFeedback({
+                message: 'Configura tu identificador público (slug) en Configuración antes de compartir el enlace.',
+            });
+            return;
+        }
         const url = buildBookingUrl(window.location.origin, shop.slug);
         try {
             await navigator.clipboard.writeText(url);
