@@ -98,3 +98,81 @@
     font-size: var(--text-secondary);
     color: var(--color-text-secondary);
 }
+
+.stats-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.stats-section-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.stats-date-range {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+}
+
+.stats-date-field {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--text-secondary);
+    color: var(--color-text-secondary);
+}
+
+.stats-date-field input {
+    min-height: 2.25rem;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+}
+
+.stats-table-wrap {
+    overflow-x: auto;
+}
+
+.stats-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-body);
+    font-variant-numeric: tabular-nums;
+}
+
+.stats-table th,
+.stats-table td {
+    text-align: left;
+    padding: var(--space-3) var(--space-2);
+    border-bottom: 1px solid var(--color-border);
+    white-space: nowrap;
+}
+
+.stats-table th {
+    font-size: var(--text-secondary);
+    color: var(--color-text-secondary);
+    font-weight: var(--font-medium);
+}
+
+.stats-commission-edit {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+
+.stats-commission-edit input {
+    width: 4.5rem;
+    min-height: 2.25rem;
+    padding: 0 var(--space-2);
+    border-radius: var(--radius-control);
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface);
+    color: var(--color-text-primary);
+}

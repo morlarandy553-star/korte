@@ -144,6 +144,7 @@ function mapStaffRow(row) {
     userId: row.user_id ?? null,
     displayName: row.display_name || 'Barbero',
     isActive: row.is_active !== false,
+    commissionRate: Number.isFinite(Number(row.commission_rate)) ? Number(row.commission_rate) : 50,
   };
 }
 
@@ -318,6 +319,8 @@ function mapPaymentRow(row) {
     bankAccount: row.bank_account ?? null,
     policy: row.policy ?? null,
     method: row.method,
+    paymentType: row.payment_type || 'full',
+    tipCents: Number.isFinite(Number(row.tip_cents)) ? Math.max(0, Number(row.tip_cents)) : 0,
     currency: row.currency || 'DOP',
     totalCents: Number(row.total_cents ?? 0),
     allocations: Array.isArray(row.allocations) ? row.allocations : [],
@@ -630,6 +633,8 @@ export async function recordPaymentInDb(businessId, paymentPayload, appointmentI
       bank_account: paymentPayload.bankAccount ?? null,
       policy: paymentPayload.policy ?? null,
       method: paymentPayload.method,
+      payment_type: paymentPayload.paymentType || 'full',
+      tip_cents: Math.max(0, Math.round(Number(paymentPayload.tipCents ?? 0))),
       currency: paymentPayload.currency || 'DOP',
       total_cents: paymentPayload.totalCents,
       allocations: paymentPayload.allocations ?? [],
@@ -658,6 +663,30 @@ export async function recordPaymentInDb(businessId, paymentPayload, appointmentI
     return { ok: true, payment: mapPaymentRow(data) };
   } catch (err) {
     return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión al registrar pago.' };
+  }
+}
+
+export async function updateStaffCommissionInDb(businessId, staffId, commissionRate) {
+  const rate = Number(commissionRate);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    return { ok: false, code: 'INVALID_COMMISSION', error: 'La comisión debe estar entre 0% y 100%.' };
+  }
+  const normalizedRate = Math.round(rate * 100) / 100;
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('staff')
+      .update({ commission_rate: normalizedRate })
+      .eq('business_id', businessId)
+      .eq('id', staffId)
+      .select()
+      .single();
+
+    if (error) return mapPgError(error, 'No se pudo actualizar la comisión del barbero.');
+    return { ok: true, staff: mapStaffRow(data) };
+  } catch (err) {
+    return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión.' };
   }
 }
 

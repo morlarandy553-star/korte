@@ -9,12 +9,19 @@ import { addCivilDays, getTodayISO } from '../utils/businessTime';
 import { historyDataUnavailable, historyTotalsUnavailable } from '../utils/appointmentHistory';
 import { summarizeFinances } from '../utils/financialSummary';
 import { formatCents } from '../utils/bookingPayment';
+import { calculateDailyCashClose, calculateStaffCommissions } from '../utils/financeUtils';
 import './Estadisticas.css';
 
 const PERIODS = [
     { key: '7d', label: 'Últimos 7 días' },
     { key: 'month', label: 'Este mes' },
     { key: 'all', label: 'Histórico total' },
+];
+
+const STATS_TABS = [
+    { key: 'overview', label: 'Resumen general' },
+    { key: 'cash-close', label: 'Cierre de caja diario' },
+    { key: 'commissions', label: 'Comisiones por barbero' },
 ];
 
 function includesDate(date, period, firstRecentDate, today) {
@@ -24,12 +31,54 @@ function includesDate(date, period, firstRecentDate, today) {
 }
 
 export function Estadisticas() {
-    const { appointments, clients, appointmentHistory, integrity, managedPayments, managedRefunds, paymentHistoryIssues, refundsVerifiable } = useKorte();
+    const {
+        appointments,
+        clients,
+        staff = [],
+        payments = [],
+        shop,
+        updateStaffCommission,
+        appointmentHistory,
+        integrity,
+        managedPayments,
+        managedRefunds,
+        paymentHistoryIssues,
+        refundsVerifiable,
+    } = useKorte();
     const [period, setPeriod] = useState('all');
+    const [activeTab, setActiveTab] = useState('overview');
 
     const now = useBusinessNow();
     const today = getTodayISO(now);
+    const [cashCloseDate, setCashCloseDate] = useState(() => today);
+    const [commissionStartDate, setCommissionStartDate] = useState(() => `${today.slice(0, 7)}-01`);
+    const [commissionEndDate, setCommissionEndDate] = useState(() => today);
+    const [commissionDrafts, setCommissionDrafts] = useState({});
+    const [commissionStatus, setCommissionStatus] = useState('');
     const firstRecentDate = addCivilDays(today, -6);
+
+    const dailyCashClose = useMemo(
+        () => calculateDailyCashClose(cashCloseDate, payments, appointments, shop?.timeZone),
+        [cashCloseDate, payments, appointments, shop?.timeZone],
+    );
+
+    const staffCommissions = useMemo(
+        () => calculateStaffCommissions(commissionStartDate, commissionEndDate, staff, appointments, payments),
+        [commissionStartDate, commissionEndDate, staff, appointments, payments],
+    );
+
+    async function handleSaveCommission(member) {
+        if (!updateStaffCommission) return;
+        const rawValue = commissionDrafts[member.staffId] ?? String(member.commissionRate);
+        const parsed = Number(rawValue);
+        setCommissionStatus('');
+        const res = await updateStaffCommission(member.staffId, parsed);
+        if (!res?.ok) {
+            setCommissionStatus(res?.error || 'No se pudo actualizar la comisión.');
+            return;
+        }
+        setCommissionStatus(`Comisión de ${member.displayName} actualizada a ${parsed}%.`);
+    }
     const totalsUnavailable = historyTotalsUnavailable(appointmentHistory, integrity,
         (date) => includesDate(date, period, firstRecentDate, today));
     const dataUnavailable = historyDataUnavailable(appointmentHistory, integrity);
@@ -102,26 +151,180 @@ export function Estadisticas() {
             <PageHeader
                 title="Estadísticas"
                 actions={
-                    <div className="stats-periods page-header__options" role="group" aria-label="Filtrar período">
-                        {PERIODS.map((item) => (
-                            <button
-                                key={item.key}
-                                type="button"
-                                aria-pressed={period === item.key}
-                                className="ui-button"
-                                onClick={() => setPeriod(item.key)}
-                            >
-                                {item.label}
-                            </button>
-                        ))}
-                    </div>
+                    activeTab === 'overview' ? (
+                        <div className="stats-periods page-header__options" role="group" aria-label="Filtrar período">
+                            {PERIODS.map((item) => (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    aria-pressed={period === item.key}
+                                    className="ui-button"
+                                    onClick={() => setPeriod(item.key)}
+                                >
+                                    {item.label}
+                                </button>
+                            ))}
+                        </div>
+                    ) : null
                 }
             />
 
-            {!dataUnavailable && (appointments.length > 0 || paymentHistoryIssues || refundsVerifiable === false) && (
+            <div className="stats-tabs" role="tablist" aria-label="Secciones de estadísticas">
+                {STATS_TABS.map((tab) => (
+                    <button
+                        key={tab.key}
+                        type="button"
+                        role="tab"
+                        aria-selected={activeTab === tab.key}
+                        className="ui-button"
+                        onClick={() => setActiveTab(tab.key)}
+                    >
+                        {tab.label}
+                    </button>
+                ))}
+            </div>
+
+            {activeTab === 'cash-close' && (
+                <section className="stats-card" aria-labelledby="cash-close-heading">
+                    <div className="stats-section-header">
+                        <h2 id="cash-close-heading" className="stats-card__title">Cierre de caja diario</h2>
+                        <label className="stats-date-field">
+                            <span>Fecha</span>
+                            <input
+                                type="date"
+                                value={cashCloseDate}
+                                onChange={(event) => setCashCloseDate(event.target.value)}
+                            />
+                        </label>
+                    </div>
+                    <div className="stats-kpi-grid">
+                        <article className="stats-kpi-card">
+                            <span className="stats-kpi-card__label">Neto cobrado</span>
+                            <strong className="stats-kpi-card__value">RD$ {formatCents(dailyCashClose.netCollectedCents)}</strong>
+                            <span className="stats-kpi-card__meta">
+                                Señas RD$ {formatCents(dailyCashClose.totalDepositsCents)} · Saldos RD$ {formatCents(dailyCashClose.totalBalancesCents)} · Completos RD$ {formatCents(dailyCashClose.totalFullCents)}
+                            </span>
+                        </article>
+                        <article className="stats-kpi-card">
+                            <span className="stats-kpi-card__label">Efectivo</span>
+                            <strong className="stats-kpi-card__value">RD$ {formatCents(dailyCashClose.byMethod.cash)}</strong>
+                            <span className="stats-kpi-card__meta">Cobros en caja</span>
+                        </article>
+                        <article className="stats-kpi-card">
+                            <span className="stats-kpi-card__label">Transferencia</span>
+                            <strong className="stats-kpi-card__value">RD$ {formatCents(dailyCashClose.byMethod.transfer)}</strong>
+                            <span className="stats-kpi-card__meta">Transferencias verificadas</span>
+                        </article>
+                        <article className="stats-kpi-card">
+                            <span className="stats-kpi-card__label">Tarjeta</span>
+                            <strong className="stats-kpi-card__value">RD$ {formatCents(dailyCashClose.byMethod.card)}</strong>
+                            <span className="stats-kpi-card__meta">Cobros con tarjeta</span>
+                        </article>
+                        <article className="stats-kpi-card">
+                            <span className="stats-kpi-card__label">Propinas</span>
+                            <strong className="stats-kpi-card__value">RD$ {formatCents(dailyCashClose.totalTipsCents)}</strong>
+                            <span className="stats-kpi-card__meta">100% asignadas al barbero</span>
+                        </article>
+                        <article className="stats-kpi-card">
+                            <span className="stats-kpi-card__label">Devoluciones</span>
+                            <strong className="stats-kpi-card__value">RD$ {formatCents(dailyCashClose.totalRefundsCents)}</strong>
+                            <span className="stats-kpi-card__meta">Descontadas del neto del día</span>
+                        </article>
+                        <article className="stats-kpi-card">
+                            <span className="stats-kpi-card__label">Citas no_show</span>
+                            <strong className="stats-kpi-card__value">{dailyCashClose.noShowCount}</strong>
+                            <span className="stats-kpi-card__meta">Inasistencias registradas en la fecha</span>
+                        </article>
+                    </div>
+                </section>
+            )}
+
+            {activeTab === 'commissions' && (
+                <section className="stats-card" aria-labelledby="commissions-heading">
+                    <div className="stats-section-header">
+                        <h2 id="commissions-heading" className="stats-card__title">Comisiones por barbero</h2>
+                        <div className="stats-date-range">
+                            <label className="stats-date-field">
+                                <span>Desde</span>
+                                <input
+                                    type="date"
+                                    value={commissionStartDate}
+                                    onChange={(event) => setCommissionStartDate(event.target.value)}
+                                />
+                            </label>
+                            <label className="stats-date-field">
+                                <span>Hasta</span>
+                                <input
+                                    type="date"
+                                    value={commissionEndDate}
+                                    onChange={(event) => setCommissionEndDate(event.target.value)}
+                                />
+                            </label>
+                        </div>
+                    </div>
+                    {commissionStatus && <p role="status" className="stats-card__empty">{commissionStatus}</p>}
+                    <div className="stats-table-wrap">
+                        <table className="stats-table">
+                            <thead>
+                                <tr>
+                                    <th>Barbero</th>
+                                    <th>Citas completadas</th>
+                                    <th>Ventas generadas</th>
+                                    <th>% Comisión</th>
+                                    <th>Comisión a pagar</th>
+                                    <th>Propinas</th>
+                                    <th>Total barbero</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {staffCommissions.map((member) => {
+                                    const draft = commissionDrafts[member.staffId] ?? String(member.commissionRate);
+                                    return (
+                                        <tr key={member.staffId}>
+                                            <td><strong>{member.displayName}</strong></td>
+                                            <td>{member.completedCount}</td>
+                                            <td>RD$ {formatCents(member.commissionableCents)}</td>
+                                            <td>
+                                                <div className="stats-commission-edit">
+                                                    <input
+                                                        type="number"
+                                                        min="0"
+                                                        max="100"
+                                                        step="0.5"
+                                                        aria-label={`Porcentaje de comisión de ${member.displayName}`}
+                                                        value={draft}
+                                                        onChange={(event) =>
+                                                            setCommissionDrafts((prev) => ({
+                                                                ...prev,
+                                                                [member.staffId]: event.target.value,
+                                                            }))
+                                                        }
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        className="ui-button"
+                                                        onClick={() => handleSaveCommission(member)}
+                                                    >
+                                                        Guardar %
+                                                    </button>
+                                                </div>
+                                            </td>
+                                            <td>RD$ {formatCents(member.commissionCents)}</td>
+                                            <td>RD$ {formatCents(member.tipsCents)}</td>
+                                            <td><strong>RD$ {formatCents(member.totalBarberCents)}</strong></td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                </section>
+            )}
+
+            {activeTab === 'overview' && !dataUnavailable && (appointments.length > 0 || paymentHistoryIssues || refundsVerifiable === false) && (
                 <FinancialSummary summary={finances} incomplete={totalsUnavailable || projectionIncomplete || paymentHistoryIssues || refundsVerifiable === false} />
             )}
-            {totalsUnavailable ? (
+            {activeTab === 'overview' && (totalsUnavailable ? (
                 <div role="alert">
                     <EmptyState icon="stats" title="Totales no verificables para este período"
                         description="Hay datos del historial que requieren revisión. Consulta Reservas o elige otro período."
@@ -233,7 +436,7 @@ export function Estadisticas() {
                         </section>
                     </div>
                 </>
-            )}
+            ))}
         </div>
     );
 }

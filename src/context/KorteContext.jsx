@@ -86,7 +86,9 @@ import {
   updateBusinessInDb,
   updateClientInDb,
   updateServiceInDb,
+  updateStaffCommissionInDb,
 } from '../lib/supabase/adminApi';
+import { calculateAppointmentBalance, PAYMENT_TYPES } from '../utils/financeUtils';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase/client';
 import { useAppointmentsRealtime } from '../hooks/useAppointmentsRealtime';
 import { KorteContext } from './korteContextStore';
@@ -374,6 +376,10 @@ export function KorteProvider({ children }) {
   const [integrity, setIntegrity] = useState(initial.integrity);
   const [appointmentHistory, setAppointmentHistory] = useState(initial.history);
   const [finance, setFinance] = useState(initial.finance);
+  const [payments, setPayments] = useState(() => initial.finance?.payments ?? []);
+  const [staff, setStaff] = useState(() => [
+    { id: '__default__', displayName: 'Barbero principal', isActive: true, commissionRate: 50 },
+  ]);
   const [paymentDeadlineError, setPaymentDeadlineError] = useState('');
   const [businessId, setBusinessId] = useState(null);
   const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(isRemoteMode);
@@ -407,21 +413,29 @@ export function KorteProvider({ children }) {
     setState(parsed.state);
     setAppointmentHistory(parsed.history);
     setFinance(parsed.finance);
+    setPayments(parsed.finance?.payments ?? []);
     updateIntegrity(parsed.integrity);
   }, [updateIntegrity]);
 
   const applyRemoteState = useCallback((nextState, paymentsOverride) => {
     const paymentsList = paymentsOverride ?? financeRef.current.payments ?? [];
     const history = inspectAppointmentHistory(nextState.appointments, nextState.clients, { migrateClients: false });
-    const nextFinance = inspectFinance(paymentsList, [], history);
+    const legacyPayments = paymentsList.filter(
+      (item) => (!item?.paymentType || item.paymentType === 'full') && item?.method !== 'card',
+    );
+    const nextFinance = {
+      ...inspectFinance(legacyPayments, [], history),
+      payments: paymentsList,
+    };
     const nextIntegrity = { status: 'healthy', recoverable: true, scheduleValid: true, reason: '' };
     stateRef.current = nextState;
     historyRef.current = history;
-    bankAccountReferencesRef.current = inspectBankAccountReferences(paymentsList);
+    bankAccountReferencesRef.current = inspectBankAccountReferences(legacyPayments);
     financeRef.current = nextFinance;
     setState(nextState);
     setAppointmentHistory(history);
     setFinance(nextFinance);
+    setPayments(paymentsList);
     updateIntegrity(nextIntegrity);
   }, [updateIntegrity]);
 
@@ -454,6 +468,11 @@ export function KorteProvider({ children }) {
       defaultStaffIdRef.current = result.defaultStaffId;
       timeZoneRef.current = result.timeZone;
       setBusinessId(result.businessId);
+      setStaff(
+        Array.isArray(result.staff) && result.staff.length > 0
+          ? result.staff
+          : [{ id: '__default__', displayName: 'Barbero principal', isActive: true, commissionRate: 50 }],
+      );
       applyRemoteState(result.state, result.payments);
       setIsLoadingWorkspace(false);
     }
@@ -1615,6 +1634,148 @@ export function KorteProvider({ children }) {
       return okResult;
     }
 
+    function updateStaffCommission(staffId, commissionRate) {
+      const rate = Number(commissionRate);
+      if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+        return { ok: false, code: 'INVALID_COMMISSION', error: 'La comisión debe estar entre 0% y 100%.' };
+      }
+      const normalizedRate = Math.round(rate * 100) / 100;
+
+      if (isRemoteMode && businessIdRef.current) {
+        return updateStaffCommissionInDb(businessIdRef.current, staffId, normalizedRate).then((res) => {
+          if (!res.ok) return res;
+          setStaff((prev) => prev.map((member) => (member.id === staffId ? res.staff : member)));
+          return { ok: true, staff: res.staff };
+        });
+      }
+
+      setStaff((prev) => prev.map((member) => (
+        member.id === staffId ? { ...member, commissionRate: normalizedRate } : member
+      )));
+      return { ok: true };
+    }
+
+    function recordFlexiblePayment(appointmentId, input) {
+      const idempotencyKey = typeof input?.idempotencyKey === 'string' && input.idempotencyKey.trim()
+        ? `flex-collect:${input.idempotencyKey.trim()}`
+        : '';
+      if (idempotencyKey && completedIdempotencyKeysRef.current.has(idempotencyKey)) {
+        return completedIdempotencyKeysRef.current.get(idempotencyKey);
+      }
+
+      const resolved = resolveAppointment(appointmentId);
+      if (!resolved.ok) return resolved;
+      const { target, entry: historyEntry } = resolved;
+      if (historyEntry.messages.length) return invalidHistoryEntry(historyEntry);
+      if (!['confirmed', 'completed'].includes(target.status)) return invalidPaymentTransition;
+
+      const paymentType = Object.values(PAYMENT_TYPES).includes(input?.paymentType)
+        ? input.paymentType
+        : PAYMENT_TYPES.FULL;
+      const method = input?.method;
+      if (!['in-person', 'bank-transfer', 'card'].includes(method)) {
+        return { ok: false, code: 'INVALID_PAYMENT_METHOD', error: 'Selecciona un método de pago válido.' };
+      }
+
+      const amountCents = Number(input?.amountCents);
+      if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
+        return { ok: false, code: 'INVALID_AMOUNT', error: 'Ingresa un monto válido mayor que cero.' };
+      }
+      const tipCents = paymentType === PAYMENT_TYPES.REFUND
+        ? 0
+        : Math.max(0, Math.round(Number(input?.tipCents ?? 0)));
+
+      const currentPayments = financeRef.current.payments ?? [];
+      const balance = calculateAppointmentBalance(target, currentPayments);
+
+      if (paymentType === PAYMENT_TYPES.REFUND) {
+        const netPaid = Math.max(0, balance.paidCents - balance.refundedCents);
+        if (amountCents > netPaid) {
+          return { ok: false, code: 'REFUND_EXCEEDS_PAID', error: 'La devolución no puede superar el monto abonado.' };
+        }
+      } else if (balance.remainingCents > 0 && amountCents > balance.remainingCents) {
+        return { ok: false, code: 'AMOUNT_EXCEEDS_REMAINING', error: 'El monto supera el saldo pendiente de la cita.' };
+      }
+
+      const current = stateRef.current;
+      const now = new Date();
+      const completion = input?.complete === true && target.status !== 'completed' ? completionChanges(target, now) : null;
+      if (completion && !completion.ok) return completion;
+      const clients = completion?.clients ?? current.clients;
+
+      const settings = method === BOOKING_PAYMENT_METHODS.TRANSFER ? inspectPaymentSettings(current.paymentSettings) : null;
+      const account = settings?.settings?.bankAccounts.find((item) => item.id === input.accountId && item.isActive);
+      if (method === BOOKING_PAYMENT_METHODS.TRANSFER && !account) {
+        return { ok: false, code: 'PAYMENT_ACCOUNT_UNAVAILABLE', error: 'Selecciona la cuenta activa donde se recibió el importe.' };
+      }
+
+      const paymentPayload = {
+        id: crypto.randomUUID(),
+        appointmentId: target.id,
+        bookingGroupId: target.bookingGroupId ?? null,
+        bankAccountId: account?.id ?? null,
+        bankAccount: account ? snapshotAccount(account) : null,
+        policy: target.paymentPolicy ?? null,
+        method,
+        paymentType,
+        tipCents,
+        currency: 'DOP',
+        totalCents: amountCents,
+        allocations: [{ appointmentId: target.id, amountCents }],
+        status: PAYMENT_STATUSES.VERIFIED,
+        verification: {
+          method,
+          receivedAt: input?.receivedAt || now.toISOString(),
+        },
+        createdAt: now.toISOString(),
+      };
+
+      if (isRemoteMode && businessIdRef.current) {
+        return (async () => {
+          const remotePaymentRes = await recordPaymentInDb(
+            businessIdRef.current,
+            {
+              ...paymentPayload,
+              idempotencyKey: input?.idempotencyKey,
+            },
+            [target.id],
+          );
+          if (!remotePaymentRes.ok) return remotePaymentRes;
+
+          if (completion) {
+            const statusRes = await updateAppointmentStatusInDb(businessIdRef.current, target.id, 'completed');
+            if (!statusRes.ok) return statusRes;
+          }
+
+          const updatedAppts = stateRef.current.appointments.map((item) =>
+            item.id === target.id
+              ? { ...(completion ? completion.appointment : item), paymentId: remotePaymentRes.payment.id }
+              : item
+          );
+          applyRemoteState(
+            { ...stateRef.current, clients, appointments: updatedAppts },
+            [remotePaymentRes.payment, ...(financeRef.current.payments || [])],
+          );
+          const okResult = { ok: true, payment: remotePaymentRes.payment };
+          if (idempotencyKey) completedIdempotencyKeysRef.current.set(idempotencyKey, okResult);
+          return okResult;
+        })();
+      }
+
+      const updatedAppts = current.appointments.map((item) =>
+        item.id === target.id
+          ? { ...(completion ? completion.appointment : item), paymentId: paymentPayload.id }
+          : item
+      );
+      applyRemoteState(
+        { ...current, clients, appointments: updatedAppts },
+        [paymentPayload, ...currentPayments],
+      );
+      const okResult = { ok: true, payment: paymentPayload };
+      if (idempotencyKey) completedIdempotencyKeysRef.current.set(idempotencyKey, okResult);
+      return okResult;
+    }
+
     function rejectBookingProof(paymentId, input) {
       const { payment } = financeRef.current.entries.get(paymentId) ?? {};
       if (!payment) return unsafePayment;
@@ -2597,6 +2758,8 @@ export function KorteProvider({ children }) {
       submitDemoPaymentProof,
       verifyBookingPayment,
       collectAppointmentPayment,
+      recordFlexiblePayment,
+      updateStaffCommission,
       switchTransferToCash,
       rejectBookingProof,
       decideRejectedPayment,
@@ -2694,6 +2857,8 @@ export function KorteProvider({ children }) {
     paymentSettings: paymentSettings.ok ? paymentSettings.settings : null,
     paymentSettingsError: paymentSettings.error ?? '',
     managedPayments: [...finance.entries.values()],
+    payments,
+    staff,
     managedRefunds: finance.refundsVerifiable ? [...finance.refundEntries.values()] : [],
     paymentHistoryIssues: finance.paymentIssues,
     paymentDeadlineError,
