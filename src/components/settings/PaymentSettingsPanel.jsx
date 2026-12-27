@@ -47,9 +47,16 @@ function PaymentPolicyForm({ policy, onSave }) {
     function submit(event) {
         event.preventDefault();
         if (changedElsewhere) return;
-        const saved = onSave({ mode });
-        setResult(saved);
-        if (saved.ok) setDraft(null);
+        const applyResult = (saved) => {
+            setResult(saved);
+            if (saved?.ok) setDraft(null);
+        };
+        const pending = onSave({ mode });
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
+            return;
+        }
+        applyResult(pending);
     }
 
     return (
@@ -101,29 +108,50 @@ function BankAccounts({ accounts, onCreate, onUpdate, onSetActive, onDelete }) {
     function saveAccount(event) {
         event.preventDefault();
         if (changedElsewhere) return;
-        const saved = editor.id ? onUpdate(editor.id, editor) : onCreate(editor);
-        if (!saved.ok) {
-            setFormError(saved);
+        const applyResult = (saved) => {
+            if (!saved?.ok) {
+                setFormError(saved);
+                return;
+            }
+            setEditor(null);
+            setFormError(null);
+            setListResult({ message: 'Cuenta bancaria guardada.' });
+        };
+        const pending = editor.id ? onUpdate(editor.id, editor) : onCreate(editor);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
             return;
         }
-        setEditor(null);
-        setFormError(null);
-        setListResult({ message: 'Cuenta bancaria guardada.' });
+        applyResult(pending);
     }
 
     function changeStatus(account) {
-        const saved = onSetActive(account.id, !account.isActive);
-        setDeleteId(null);
-        setListResult(saved.ok ? { message: account.isActive ? 'Cuenta desactivada.' : 'Cuenta activada.' } : saved);
+        const applyResult = (saved) => {
+            setDeleteId(null);
+            setListResult(saved?.ok ? { message: account.isActive ? 'Cuenta desactivada.' : 'Cuenta activada.' } : saved);
+        };
+        const pending = onSetActive(account.id, !account.isActive);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
+            return;
+        }
+        applyResult(pending);
     }
 
     function removeAccount(id) {
-        const removed = onDelete(id);
-        if (removed.ok) {
-            setDeleteId(null);
-            if (editor?.id === id) setEditor(null);
+        const applyResult = (removed) => {
+            if (removed?.ok) {
+                setDeleteId(null);
+                if (editor?.id === id) setEditor(null);
+            }
+            setListResult(removed?.ok ? { message: 'Cuenta eliminada.' } : removed);
+        };
+        const pending = onDelete(id);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
+            return;
         }
-        setListResult(removed.ok ? { message: 'Cuenta eliminada.' } : removed);
+        applyResult(pending);
     }
 
     return (

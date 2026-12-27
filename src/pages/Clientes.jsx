@@ -63,26 +63,39 @@ export function Clientes() {
     }
 
     function handleSaveClient(formData) {
-        let result;
+        const applyResult = (result) => {
+            if (result?.ok) {
+                setActionError('');
+                handleCloseModal();
+            }
+            return result;
+        };
+        let pending;
         if (editingClient) {
             const { visitsCount, lastVisit, ...details } = formData;
             if (visitsCount !== Number(editingClient.visitsCount || 0) || lastVisit !== (editingClient.lastVisit || '')) {
                 Object.assign(details, { visitsCount, lastVisit });
             }
-            result = updateClient(editingClient.id, details);
+            pending = updateClient(editingClient.id, details);
         } else {
-            result = createClient(formData);
+            pending = createClient(formData);
         }
-        if (result.ok) {
-            setActionError('');
-            handleCloseModal();
+        if (pending && typeof pending.then === 'function') {
+            return pending.then(applyResult);
         }
-        return result;
+        return applyResult(pending);
     }
 
     function handleDeleteClient(id) {
-        const result = deleteClient(id);
-        setActionError(result.ok ? '' : result.error);
+        const applyResult = (result) => {
+            setActionError(result?.ok ? '' : result?.error);
+        };
+        const pending = deleteClient(id);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
+            return;
+        }
+        applyResult(pending);
     }
 
     function getEmptyStateContent() {

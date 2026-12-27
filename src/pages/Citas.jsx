@@ -163,16 +163,21 @@ export function Citas() {
     }, []);
 
     function handleSaveAppointment(payload) {
-        const result = editingAppointment
+        const applyResult = (result) => {
+            if (!result?.ok) return result;
+            setFeedback(editingAppointment
+                ? `Cita de ${payload.clientName} reprogramada para las ${payload.startTime}.`
+                : `Cita confirmada para ${payload.clientName} (${payload.startTime}).`);
+            handleCloseModal();
+            return result;
+        };
+        const pending = editingAppointment
             ? updateAppointment(editingAppointment.id, payload)
             : createAppointment({ ...payload, source: 'panel' });
-        if (!result.ok) return result;
-
-        setFeedback(editingAppointment
-            ? `Cita de ${payload.clientName} reprogramada para las ${payload.startTime}.`
-            : `Cita confirmada para ${payload.clientName} (${payload.startTime}).`);
-        handleCloseModal();
-        return result;
+        if (pending && typeof pending.then === 'function') {
+            return pending.then(applyResult);
+        }
+        return applyResult(pending);
     }
 
     function handleStatusSaved(target, nextStatus) {

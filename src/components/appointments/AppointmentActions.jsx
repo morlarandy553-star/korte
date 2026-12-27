@@ -28,14 +28,21 @@ export function AppointmentActions({ appointment, historyEntry, now, onReschedul
     const canChange = appointment.status !== 'completed';
 
     function changeStatus(status) {
-        const result = changeAppointmentStatus(appointment.id, status);
-        if (!result.ok) {
-            setError(result.error || 'No se pudo actualizar la cita.');
+        const applyResult = (result) => {
+            if (!result?.ok) {
+                setError(result?.error || 'No se pudo actualizar la cita.');
+                return;
+            }
+            setError('');
+            setConfirming(false);
+            onStatusSaved(appointment, status);
+        };
+        const pending = changeAppointmentStatus(appointment.id, status);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
             return;
         }
-        setError('');
-        setConfirming(false);
-        onStatusSaved(appointment, status);
+        applyResult(pending);
     }
 
     function goBack() {

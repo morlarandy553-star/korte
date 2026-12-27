@@ -46,12 +46,13 @@ function formatDayShort(dateISO) {
     });
 }
 
-function getCalendarDay(dateISO, { schedule, blockedDates, appointments, rules, integrity, activeServices, appointmentHistory, now }) {
+function getCalendarDay(dateISO, { schedule, blockedDates, appointmentsByDate, rules, integrity, activeServices, appointmentHistory, now }) {
     const daySchedule = integrity.scheduleValid
         ? schedule.find((day) => day.key === getDayKeyFromISO(dateISO))
         : null;
-    const dayAppointments = appointments
-        .filter((appt) => appt?.date === dateISO && appt.status !== 'cancelled' && appt.status !== 'no_show' && isValidTime24(appt.startTime))
+    const rawDayAppointments = appointmentsByDate.get(dateISO) ?? [];
+    const dayAppointments = rawDayAppointments
+        .filter((appt) => appt.status !== 'cancelled' && appt.status !== 'no_show' && isValidTime24(appt.startTime))
         .sort((a, b) => a.startTime.localeCompare(b.startTime));
     const blocks = getBlocksCoveringDate(blockedDates, dateISO);
     const unverifiable = integrity.status !== 'healthy' || !!appointmentHistory.availabilityError(dateISO);
@@ -167,7 +168,14 @@ export function Calendario() {
     const closeBooking = useCallback(() => setBooking(null), []);
 
     const days = useMemo(() => {
-        const inputs = { schedule, blockedDates, appointments, rules, integrity, activeServices, appointmentHistory, now };
+        const appointmentsByDate = new Map();
+        for (const appt of appointments) {
+            if (!appt || typeof appt.date !== 'string') continue;
+            const list = appointmentsByDate.get(appt.date);
+            if (list) list.push(appt);
+            else appointmentsByDate.set(appt.date, [appt]);
+        }
+        const inputs = { schedule, blockedDates, appointmentsByDate, rules, integrity, activeServices, appointmentHistory, now };
         if (viewMode === 'day') return [getCalendarDay(selectedDate, inputs)];
         const monday = getMondayOfWeekISO(selectedDate);
         return Array.from({ length: 7 }, (_, index) => getCalendarDay(addCivilDays(monday, index), inputs));
@@ -185,17 +193,23 @@ export function Calendario() {
     }
 
     function handleSaveAppointment(payload) {
-        const result = booking.appointment
+        const applyResult = (result) => {
+            if (result?.ok) {
+                const time = viewMode === 'day' ? formatTime12(payload.startTime) : payload.startTime;
+                closeBooking();
+                setFeedback(booking.appointment
+                    ? `Cita de ${payload.clientName} reprogramada para las ${time}.`
+                    : `Cita confirmada para ${payload.clientName} (${time}).`);
+            }
+            return result;
+        };
+        const pending = booking.appointment
             ? updateAppointment(booking.appointment.id, payload)
             : createAppointment({ ...payload, source: 'calendar' });
-        if (result.ok) {
-            const time = viewMode === 'day' ? formatTime12(payload.startTime) : payload.startTime;
-            closeBooking();
-            setFeedback(booking.appointment
-                ? `Cita de ${payload.clientName} reprogramada para las ${time}.`
-                : `Cita confirmada para ${payload.clientName} (${time}).`);
+        if (pending && typeof pending.then === 'function') {
+            return pending.then(applyResult);
         }
-        return result;
+        return applyResult(pending);
     }
 
     function handleReschedule(appointment) {

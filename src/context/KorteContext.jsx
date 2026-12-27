@@ -67,11 +67,34 @@ import {
   SERVICE_TERMS_CHANGED_MESSAGE,
   SERVICE_UNAVAILABLE_MESSAGE,
 } from '../utils/appointmentService';
+import {
+  addScheduleBlockInDb,
+  createClientInDb,
+  createServiceInDb,
+  deleteClientInDb,
+  deleteServiceInDb,
+  linkAppointmentClientInDb,
+  loadBusinessWorkspace,
+  recordPaymentInDb,
+  reloadAppointmentsInDb,
+  removeScheduleBlockInDb,
+  replaceScheduleInDb,
+  saveAppointmentInDb,
+  toggleServiceActiveInDb,
+  updateAppointmentInDb,
+  updateAppointmentStatusInDb,
+  updateBusinessInDb,
+  updateClientInDb,
+  updateServiceInDb,
+} from '../lib/supabase/adminApi';
+import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase/client';
+import { useAppointmentsRealtime } from '../hooks/useAppointmentsRealtime';
 import { KorteContext } from './korteContextStore';
 import {
   hasAppointmentStarted, hasValidVisitCount, historyAvailabilityError, inspectAppointmentHistory, isHistoricalPrice, isHistoryRecord,
 } from '../utils/appointmentHistory';
 
+const isRemoteMode = isSupabaseConfigured && import.meta.env.MODE !== 'test';
 const STORAGE_KEY = 'korte_app_state_v1';
 
 const DEFAULT_SERVICES = [
@@ -352,6 +375,12 @@ export function KorteProvider({ children }) {
   const [appointmentHistory, setAppointmentHistory] = useState(initial.history);
   const [finance, setFinance] = useState(initial.finance);
   const [paymentDeadlineError, setPaymentDeadlineError] = useState('');
+  const [businessId, setBusinessId] = useState(null);
+  const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(isRemoteMode);
+  const [workspaceError, setWorkspaceError] = useState('');
+  const businessIdRef = useRef(null);
+  const defaultStaffIdRef = useRef(null);
+  const timeZoneRef = useRef('America/Santo_Domingo');
   const storageSnapshotRef = useRef(initial.raw);
   const stateRef = useRef(state);
   const historyRef = useRef(initial.history);
@@ -381,7 +410,97 @@ export function KorteProvider({ children }) {
     updateIntegrity(parsed.integrity);
   }, [updateIntegrity]);
 
+  const applyRemoteState = useCallback((nextState, paymentsOverride) => {
+    const paymentsList = paymentsOverride ?? financeRef.current.payments ?? [];
+    const history = inspectAppointmentHistory(nextState.appointments, nextState.clients, { migrateClients: false });
+    const nextFinance = inspectFinance(paymentsList, [], history);
+    const nextIntegrity = { status: 'healthy', recoverable: true, scheduleValid: true, reason: '' };
+    stateRef.current = nextState;
+    historyRef.current = history;
+    bankAccountReferencesRef.current = inspectBankAccountReferences(paymentsList);
+    financeRef.current = nextFinance;
+    setState(nextState);
+    setAppointmentHistory(history);
+    setFinance(nextFinance);
+    updateIntegrity(nextIntegrity);
+  }, [updateIntegrity]);
+
   useEffect(() => {
+    if (!isRemoteMode) return undefined;
+    let active = true;
+
+    async function loadForSession(session) {
+      const userId = session?.user?.id;
+      if (!userId) {
+        if (!active) return;
+        businessIdRef.current = null;
+        setBusinessId(null);
+        setIsLoadingWorkspace(false);
+        return;
+      }
+
+      setIsLoadingWorkspace(true);
+      setWorkspaceError('');
+      const result = await loadBusinessWorkspace(userId);
+      if (!active) return;
+
+      if (!result.ok) {
+        setWorkspaceError(result.error || 'No se pudo cargar el espacio de trabajo.');
+        setIsLoadingWorkspace(false);
+        return;
+      }
+
+      businessIdRef.current = result.businessId;
+      defaultStaffIdRef.current = result.defaultStaffId;
+      timeZoneRef.current = result.timeZone;
+      setBusinessId(result.businessId);
+      applyRemoteState(result.state, result.payments);
+      setIsLoadingWorkspace(false);
+    }
+
+    let subscription = null;
+    try {
+      const supabase = getSupabaseClient();
+      supabase.auth.getSession().then(({ data }) => {
+        if (active) loadForSession(data?.session ?? null);
+      });
+      const { data } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+        if (active) loadForSession(nextSession ?? null);
+      });
+      subscription = data?.subscription ?? null;
+    } catch (err) {
+      Promise.resolve().then(() => {
+        if (!active) return;
+        setWorkspaceError(err?.message || 'Error al inicializar la sesión.');
+        setIsLoadingWorkspace(false);
+      });
+    }
+
+    return () => {
+      active = false;
+      subscription?.unsubscribe();
+    };
+  }, [applyRemoteState]);
+
+  const handleRealtimeRefresh = useCallback(async () => {
+    const activeBusinessId = businessIdRef.current;
+    if (!isRemoteMode || !activeBusinessId) return;
+    const res = await reloadAppointmentsInDb(activeBusinessId, timeZoneRef.current);
+    if (!res.ok) return;
+    applyRemoteState({
+      ...stateRef.current,
+      appointments: res.appointments,
+    });
+  }, [applyRemoteState]);
+
+  useAppointmentsRealtime({
+    businessId: isRemoteMode ? businessId : null,
+    onRefresh: handleRealtimeRefresh,
+    enableSound: isRemoteMode,
+  });
+
+  useEffect(() => {
+    if (isRemoteMode) return undefined;
     function handleStorageSync(event) {
       if (event.storageArea && event.storageArea !== window.localStorage) {
         return;
@@ -473,6 +592,16 @@ export function KorteProvider({ children }) {
       const { policy, bankAccounts } = result.settings;
       const availability = checkTransferAvailability(getNewBookingPaymentSettings({ policy }).policy, bankAccounts);
       if (!availability.ok) return availability;
+      if (isRemoteMode && businessIdRef.current) {
+        return updateBusinessInDb(businessIdRef.current, {
+          paymentPolicy: result.settings.policy,
+          bankAccounts: result.settings.bankAccounts,
+        }).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({ ...stateRef.current, paymentSettings: result.settings });
+          return { ok: true };
+        });
+      }
       const committed = commitNextState(
         (prev) => ({ ...prev, paymentSettings: result.settings }),
         { storedChanges: { paymentSettings: result.settings } },
@@ -572,6 +701,14 @@ export function KorteProvider({ children }) {
           error: validation.error,
         };
       }
+      if (isRemoteMode && businessIdRef.current) {
+        return updateBusinessInDb(businessIdRef.current, validation.profile).then((res) => {
+          if (!res.ok) return res;
+          const nextShop = { ...stateRef.current.shop, ...validation.profile };
+          applyRemoteState({ ...stateRef.current, shop: nextShop });
+          return { ok: true, shop: nextShop };
+        });
+      }
       const committed = commitNextState((prev) => ({
         ...prev,
         shop: {
@@ -593,6 +730,13 @@ export function KorteProvider({ children }) {
           errors: validation.errors,
           error: Object.values(validation.errors)[0],
         };
+      }
+      if (isRemoteMode && businessIdRef.current) {
+        return createServiceInDb(businessIdRef.current, validation.service).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({ ...stateRef.current, services: [res.service, ...stateRef.current.services] });
+          return { ok: true, service: res.service };
+        });
       }
       const existingIds = new Set(
         stateRef.current.services
@@ -643,6 +787,16 @@ export function KorteProvider({ children }) {
           error: Object.values(validation.errors)[0],
         };
       }
+      if (isRemoteMode && businessIdRef.current) {
+        return updateServiceInDb(businessIdRef.current, target.id, validation.service).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            services: stateRef.current.services.map((item) => (item.id === target.id ? res.service : item)),
+          });
+          return { ok: true, service: res.service };
+        });
+      }
       return commitNextState((prev) => ({
         ...prev,
         services: prev.services.map((item) =>
@@ -670,6 +824,18 @@ export function KorteProvider({ children }) {
             error: 'No se puede activar un servicio con datos inválidos. Edítalo primero.',
           };
         }
+      }
+      if (isRemoteMode && businessIdRef.current) {
+        return toggleServiceActiveInDb(businessIdRef.current, target.id, nextIsActive).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            services: stateRef.current.services.map((item) =>
+              item.id === target.id ? { ...item, isActive: nextIsActive } : item
+            ),
+          });
+          return { ok: true };
+        });
       }
       return commitNextState((prev) => ({
         ...prev,
@@ -717,6 +883,16 @@ export function KorteProvider({ children }) {
           code: 'SERVICE_HAS_APPOINTMENTS',
           error: 'Este servicio tiene citas en el historial; desactívalo en lugar de eliminarlo.',
         };
+      }
+      if (isRemoteMode && businessIdRef.current) {
+        return deleteServiceInDb(businessIdRef.current, target.id).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            services: stateRef.current.services.filter((item) => item.id !== target.id),
+          });
+          return { ok: true };
+        });
       }
       return commitNextState((prev) => ({
         ...prev,
@@ -833,6 +1009,13 @@ export function KorteProvider({ children }) {
           .map((appointment) => ({ ...appointment, dayKey: getDayKeyFromISO(appointment.date) })));
       }
       if (conflicts.length > 0) return { ok: false, code: 'APPOINTMENT_CONFLICT', reason: `El horario reparado afectaría ${conflicts.length} cita(s) confirmada(s).`, conflicts };
+      if (isRemoteMode && businessIdRef.current) {
+        return replaceScheduleInDb(businessIdRef.current, defaultStaffIdRef.current, validated.schedule).then((res) => {
+          if (!res.ok) return { ok: false, code: res.code, reason: res.error };
+          applyRemoteState({ ...stateRef.current, schedule: validated.schedule });
+          return { ok: true, schedule: validated.schedule };
+        });
+      }
       let persistedPayload;
       try {
         persistedPayload = JSON.parse(storageSnapshotRef.current) ?? {};
@@ -854,6 +1037,14 @@ export function KorteProvider({ children }) {
       if (Object.hasOwn(patch ?? {}, 'bufferMinutes') && !isValidBufferMinutes(patch.bufferMinutes)) {
         return { ok: false, code: 'INVALID_BUFFER_MINUTES', error: 'Indica un margen de limpieza entero entre 0 y 60 minutos.' };
       }
+      if (isRemoteMode && businessIdRef.current) {
+        const nextRules = sanitizeRules({ ...stateRef.current.rules, ...patch });
+        return updateBusinessInDb(businessIdRef.current, nextRules).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({ ...stateRef.current, rules: nextRules });
+          return { ok: true };
+        });
+      }
       return commitNextState((prev) => ({
         ...prev,
         rules: sanitizeRules({ ...prev.rules, ...patch }),
@@ -861,6 +1052,17 @@ export function KorteProvider({ children }) {
     }
 
     function toggleEmergencyPause() {
+      if (isRemoteMode && businessIdRef.current) {
+        const nextPaused = !stateRef.current.rules.isEmergencyPaused;
+        return updateBusinessInDb(businessIdRef.current, { isEmergencyPaused: nextPaused }).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            rules: { ...stateRef.current.rules, isEmergencyPaused: nextPaused },
+          });
+          return { ok: true };
+        });
+      }
       return commitNextState((prev) => ({
         ...prev,
         rules: {
@@ -894,6 +1096,14 @@ export function KorteProvider({ children }) {
         };
       }
 
+      if (isRemoteMode && businessIdRef.current) {
+        return addScheduleBlockInDb(businessIdRef.current, defaultStaffIdRef.current, validation.block).then((res) => {
+          if (!res.ok) return { ok: false, code: res.code, reason: res.error };
+          applyRemoteState({ ...stateRef.current, blockedDates: [res.block, ...stateRef.current.blockedDates] });
+          return { ok: true, block: res.block };
+        });
+      }
+
       const blockWithId = {
         ...validation.block,
         id: crypto.randomUUID(),
@@ -908,6 +1118,16 @@ export function KorteProvider({ children }) {
     }
 
     function removeBlockedDate(blockId) {
+      if (isRemoteMode && businessIdRef.current) {
+        return removeScheduleBlockInDb(businessIdRef.current, blockId).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            blockedDates: stateRef.current.blockedDates.filter((item) => item.id !== blockId),
+          });
+          return { ok: true };
+        });
+      }
       return commitNextState((prev) => ({
         ...prev,
         blockedDates: prev.blockedDates.filter((item) => item.id !== blockId),
@@ -928,6 +1148,13 @@ export function KorteProvider({ children }) {
       const errors = { ...identityErrors, ...historyErrors };
       if (!valid || !historyValid) {
         return { ok: false, code: 'INVALID_CLIENT_DETAILS', errors, error: Object.values(errors)[0] };
+      }
+      if (isRemoteMode && businessIdRef.current) {
+        return createClientInDb(businessIdRef.current, { ...client, ...history }).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({ ...stateRef.current, clients: [res.client, ...stateRef.current.clients] });
+          return { ok: true, client: res.client };
+        });
       }
       const created = newClientRecord(client, history);
       return commitNextState((prev) => ({
@@ -976,6 +1203,21 @@ export function KorteProvider({ children }) {
       if (!valid || Object.keys(errors).length > 0) {
         return { ok: false, code: 'INVALID_CLIENT_DETAILS', errors, error: Object.values(errors)[0] };
       }
+      if (isRemoteMode && businessIdRef.current) {
+        return updateClientInDb(businessIdRef.current, target.id, {
+          ...client,
+          visitsCount: nextVisitsCount,
+          lastVisit: nextLastVisit,
+          notes: nextNotes,
+        }).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            clients: stateRef.current.clients.map((item) => (item.id === target.id ? res.client : item)),
+          });
+          return { ok: true, client: res.client };
+        });
+      }
       return commitNextState((prev) => ({
         ...prev,
         clients: prev.clients.map((item) =>
@@ -999,6 +1241,16 @@ export function KorteProvider({ children }) {
       }
       if (stateRef.current.appointments.some((appointment) => appointment?.clientId === clientId)) {
         return { ok: false, code: 'CLIENT_HAS_APPOINTMENTS', error: 'La ficha tiene citas vinculadas y debe conservarse para mantener su historial.' };
+      }
+      if (isRemoteMode && businessIdRef.current) {
+        return deleteClientInDb(businessIdRef.current, clientId).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            clients: stateRef.current.clients.filter((item) => item?.id !== clientId),
+          });
+          return { ok: true };
+        });
       }
       return commitNextState((prev) => ({
         ...prev,
@@ -1318,6 +1570,37 @@ export function KorteProvider({ children }) {
       const matched = new Set(appointments);
       const nextAppointments = current.appointments.map((item) => matched.has(item)
         ? { ...(item === target && completion ? completion.appointment : item), paymentId: id } : item);
+      if (isRemoteMode && businessIdRef.current) {
+        return (async () => {
+          const remotePaymentRes = await recordPaymentInDb(
+            businessIdRef.current,
+            {
+              ...verification.payment,
+              idempotencyKey: input?.idempotencyKey,
+            },
+            appointments.map((item) => item.id),
+          );
+          if (!remotePaymentRes.ok) return remotePaymentRes;
+
+          if (completion) {
+            const statusRes = await updateAppointmentStatusInDb(businessIdRef.current, target.id, 'completed');
+            if (!statusRes.ok) return statusRes;
+          }
+
+          const updatedAppts = stateRef.current.appointments.map((item) =>
+            matched.has(item)
+              ? { ...(item === target && completion ? completion.appointment : item), paymentId: remotePaymentRes.payment.id }
+              : item
+          );
+          applyRemoteState(
+            { ...stateRef.current, clients, appointments: updatedAppts },
+            [remotePaymentRes.payment, ...(financeRef.current.payments || [])],
+          );
+          const okResult = { ok: true };
+          if (idempotencyKey) completedIdempotencyKeysRef.current.set(idempotencyKey, okResult);
+          return okResult;
+        })();
+      }
       const committed = commitNextState({ ...current, clients, appointments: nextAppointments }, {
         storedChanges: { payments: [...payments, verification.payment] }, preserveAppointmentRows: true, checkedPaymentIds: [id],
       });
@@ -1744,6 +2027,60 @@ export function KorteProvider({ children }) {
         return committed.ok ? { ok: true, appointment: committed.appointments[0], payment: committed.payment, managementToken: committed.managementToken } : committed;
       }
 
+      if (isRemoteMode && !isPublic && businessIdRef.current) {
+        return (async () => {
+          let remoteLinkedClient = linkedClient;
+          let updatedClients = current.clients;
+          if (!remoteLinkedClient && details.phone) {
+            const createdClientRes = await createClientInDb(businessIdRef.current, { ...details, visitsCount: 0, lastVisit: null, notes: '' });
+            if (!createdClientRes.ok) return createdClientRes;
+            remoteLinkedClient = createdClientRes.client;
+            updatedClients = [remoteLinkedClient, ...updatedClients];
+          }
+
+          const serviceItems = requestedServiceIds
+            ? requestedServiceIds
+                .map((srvId) => findUniqueRecordById(current.services, srvId))
+                .map((srv) => getAppointmentServiceTerms(srv))
+                .filter(Boolean)
+            : [terms];
+
+          const dbRes = await saveAppointmentInDb(businessIdRef.current, {
+            staffId: payload?.staffId || defaultStaffIdRef.current,
+            clientId: remoteLinkedClient?.id ?? null,
+            clientName: remoteLinkedClient ? cleanPersonName(remoteLinkedClient.name) : details.name,
+            clientPhone: details.phone,
+            contactName: details.contactName,
+            serviceId: persistedTerms.serviceId,
+            serviceIds: combinedIds || [persistedTerms.serviceId],
+            serviceItems,
+            serviceName: persistedTerms.serviceName,
+            price: persistedTerms.price,
+            durationMinutes: persistedTerms.durationMinutes,
+            bufferMinutes: configuredBuffer,
+            date: payload.date,
+            startTime: payload.startTime,
+            status: 'confirmed',
+            source,
+            notes: typeof payload.notes === 'string' ? payload.notes.trim() : '',
+            idempotencyKey: payload?.idempotencyKey,
+            timeZone: timeZoneRef.current,
+          });
+          if (!dbRes.ok) return dbRes;
+
+          applyRemoteState({
+            ...stateRef.current,
+            clients: updatedClients,
+            appointments: [dbRes.appointment, ...stateRef.current.appointments],
+          });
+          const successResult = { ok: true, appointment: dbRes.appointment };
+          if (internalIdempotencyKey) {
+            completedIdempotencyKeysRef.current.set(internalIdempotencyKey, successResult);
+          }
+          return successResult;
+        })();
+      }
+
       const committed = commitNextState({
         ...current,
         clients: nextClients,
@@ -2035,6 +2372,33 @@ export function KorteProvider({ children }) {
         durationMinutes: target.durationMinutes,
       };
 
+      if (isRemoteMode && businessIdRef.current) {
+        return updateAppointmentInDb(
+          businessIdRef.current,
+          target.id,
+          {
+            clientName: updatedAppointment.clientName,
+            clientPhone: updatedAppointment.clientPhone,
+            contactName: updatedAppointment.contactName,
+            notes: updatedAppointment.notes,
+            date: nextDate,
+            startTime: nextStartTime,
+            durationMinutes: target.durationMinutes,
+            bufferMinutes: getStoredAppointmentBuffer(target),
+            scheduleChanged,
+            ...(movesFamilyMember ? { rescheduledBufferMinutes: getStoredAppointmentBuffer(target) } : {}),
+          },
+          timeZoneRef.current,
+        ).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            appointments: stateRef.current.appointments.map((item) => (item.id === target.id ? res.appointment : item)),
+          });
+          return { ok: true, appointment: res.appointment };
+        });
+      }
+
       const committed = commitNextState({
         ...current,
         appointments: current.appointments.map((item) =>
@@ -2076,6 +2440,17 @@ export function KorteProvider({ children }) {
         if (!hasValidVisitCount(linkedClient)) return { ok: false, code: 'INVALID_CLIENT_HISTORY', error: 'El historial de visitas de la ficha necesita revisión.' };
         clients = creditClientVisit(clients, linkedClient, target.date);
         appointment.visitCreditPending = false;
+      }
+      if (isRemoteMode && businessIdRef.current) {
+        return linkAppointmentClientInDb(businessIdRef.current, target.id, linkedClient.id).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            clients,
+            appointments: stateRef.current.appointments.map((item) => (item.id === target.id ? appointment : item)),
+          });
+          return { ok: true };
+        });
       }
       return commitNextState({
         ...current,
@@ -2122,10 +2497,23 @@ export function KorteProvider({ children }) {
             error: 'No puedes marcar inasistencia antes de la hora de inicio.',
           };
         }
+        const noShowAt = now.toISOString();
+        if (isRemoteMode && businessIdRef.current) {
+          return updateAppointmentStatusInDb(businessIdRef.current, target.id, 'no_show', { noShowAt }).then((res) => {
+            if (!res.ok) return res;
+            applyRemoteState({
+              ...stateRef.current,
+              appointments: stateRef.current.appointments.map((item) =>
+                item.id === target.id ? { ...item, status: 'no_show', noShowAt } : item
+              ),
+            });
+            return { ok: true };
+          });
+        }
         const updatedNoShow = {
           ...target,
           status: 'no_show',
-          noShowAt: now.toISOString(),
+          noShowAt,
         };
         const committedNoShow = commitNextState({
           ...current,
@@ -2137,9 +2525,24 @@ export function KorteProvider({ children }) {
       const completion = nextStatus === 'completed' ? completionChanges(target, now) : null;
       if (completion && !completion.ok) return completion;
       const updated = completion?.appointment ?? { ...target, status: nextStatus };
+      const cancelledAt = nextStatus === 'cancelled' ? now.toISOString() : undefined;
       if (nextStatus === 'cancelled' && target.paymentId) {
-        updated.cancelledAt = now.toISOString();
+        updated.cancelledAt = cancelledAt;
         updated.cancellationReason = 'manual';
+      }
+      if (isRemoteMode && businessIdRef.current) {
+        return updateAppointmentStatusInDb(businessIdRef.current, target.id, nextStatus, {
+          cancelledAt,
+          cancellationReason: updated.cancellationReason,
+        }).then((res) => {
+          if (!res.ok) return res;
+          applyRemoteState({
+            ...stateRef.current,
+            clients: completion?.clients ?? stateRef.current.clients,
+            appointments: stateRef.current.appointments.map((item) => (item.id === target.id ? updated : item)),
+          });
+          return { ok: true };
+        });
       }
       const committed = commitNextState({
         ...current,
@@ -2204,7 +2607,7 @@ export function KorteProvider({ children }) {
       changePublicBooking,
       readHistoryBackup,
     };
-  }, [commitNextState, integrity]);
+  }, [applyRemoteState, commitNextState, integrity]);
 
   useEffect(() => {
     if (integrity.status !== 'healthy') return;
@@ -2281,6 +2684,8 @@ export function KorteProvider({ children }) {
 
   const value = {
     ...state,
+    isLoadingWorkspace,
+    workspaceError,
     paymentSettings: paymentSettings.ok ? paymentSettings.settings : null,
     paymentSettingsError: paymentSettings.error ?? '',
     managedPayments: [...finance.entries.values()],

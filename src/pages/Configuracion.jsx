@@ -137,19 +137,27 @@ export function Configuracion() {
             return;
         }
 
-        const result = updateShopInfo(validation.profile);
-        if (!result?.ok) {
-            if (result?.errors) {
-                setErrors(result.errors);
+        const applyResult = (result) => {
+            if (!result?.ok) {
+                if (result?.errors) {
+                    setErrors(result.errors);
+                }
+                setSaveError(
+                    result?.error || 'No se pudieron guardar los cambios. Tus datos siguen en el formulario.'
+                );
+                return;
             }
-            setSaveError(
-                result?.error || 'No se pudieron guardar los cambios. Tus datos siguen en el formulario.'
-            );
+
+            loadProfile(result.shop);
+            setFeedback('Perfil público de la barbería guardado correctamente.');
+        };
+
+        const pending = updateShopInfo(validation.profile);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
             return;
         }
-
-        loadProfile(result.shop);
-        setFeedback('Perfil público de la barbería guardado correctamente.');
+        applyResult(pending);
     }
 
     function loadProfile(profile) {

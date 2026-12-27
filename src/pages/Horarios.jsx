@@ -41,10 +41,17 @@ export function Horarios() {
     function handleSave() {
         if (externalChange) return;
         setSaving(true);
-        const result = replaceSchedule(draftSchedule);
-        setSaving(false);
-        if (!result?.ok) { setError(conflictMessage(result, draft)); return; }
-        setBaseSchedule(result.schedule || draftSchedule); setDirty(false); setError(''); setFeedback('Horario guardado correctamente.');
+        const applyResult = (result) => {
+            setSaving(false);
+            if (!result?.ok) { setError(conflictMessage(result, draft)); return; }
+            setBaseSchedule(result.schedule || draftSchedule); setDirty(false); setError(''); setFeedback('Horario guardado correctamente.');
+        };
+        const pending = replaceSchedule(draftSchedule);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
+            return;
+        }
+        applyResult(pending);
     }
     function handleCopy(sourceKey) {
         const source = draftSchedule.find((day) => day.key === sourceKey);
@@ -57,17 +64,55 @@ export function Horarios() {
         if (window.confirm('¿Confirmas reemplazar el horario corrupto por este horario semanal completo? Las citas confirmadas se conservarán y bloquearán el reemplazo si entran en conflicto.')) handleSave();
     }
     function handleToggleEmergency() {
-        const result = toggleEmergencyPause();
-        if (result?.ok) setFeedback(rules.isEmergencyPaused ? 'Agenda reanudada.' : 'Agenda pausada temporalmente.');
-        else setError(result?.error || 'No se pudo actualizar la agenda.');
+        const applyResult = (result) => {
+            if (result?.ok) setFeedback(rules.isEmergencyPaused ? 'Agenda reanudada.' : 'Agenda pausada temporalmente.');
+            else setError(result?.error || 'No se pudo actualizar la agenda.');
+        };
+        const pending = toggleEmergencyPause();
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
+            return;
+        }
+        applyResult(pending);
     }
-    function handleAddBlock(block) { const result = addBlockedDate(block); if (result?.ok) setFeedback('Bloqueo agregado.'); else setError(result?.reason || result?.error || 'No se pudo agregar el bloqueo.'); return result; }
-    function handleRemoveBlock(id) { const result = removeBlockedDate(id); if (result?.ok) setFeedback('Bloqueo eliminado.'); else setError(result?.error || 'No se pudo eliminar el bloqueo.'); return result; }
-    function handleUpdateRules(patch) { const result = updateBookingRules(patch); if (!result?.ok) setError(result?.error || 'No se pudieron guardar las reglas.'); else setFeedback('Reglas guardadas.'); return result; }
+    function handleAddBlock(block) {
+        const applyResult = (result) => {
+            if (result?.ok) setFeedback('Bloqueo agregado.');
+            else setError(result?.reason || result?.error || 'No se pudo agregar el bloqueo.');
+            return result;
+        };
+        const pending = addBlockedDate(block);
+        if (pending && typeof pending.then === 'function') return pending.then(applyResult);
+        return applyResult(pending);
+    }
+    function handleRemoveBlock(id) {
+        const applyResult = (result) => {
+            if (result?.ok) setFeedback('Bloqueo eliminado.');
+            else setError(result?.error || 'No se pudo eliminar el bloqueo.');
+            return result;
+        };
+        const pending = removeBlockedDate(id);
+        if (pending && typeof pending.then === 'function') return pending.then(applyResult);
+        return applyResult(pending);
+    }
+    function handleUpdateRules(patch) {
+        const applyResult = (result) => {
+            if (!result?.ok) setError(result?.error || 'No se pudieron guardar las reglas.');
+            else setFeedback('Reglas guardadas.');
+            return result;
+        };
+        const pending = updateBookingRules(patch);
+        if (pending && typeof pending.then === 'function') return pending.then(applyResult);
+        return applyResult(pending);
+    }
     function handleUpdateManagementPolicy(patch) {
-        const result = updateBookingRules(patch);
-        setFeedback(result?.ok ? 'Anticipación de autogestión guardada.' : '');
-        return result;
+        const applyResult = (result) => {
+            setFeedback(result?.ok ? 'Anticipación de autogestión guardada.' : '');
+            return result;
+        };
+        const pending = updateBookingRules(patch);
+        if (pending && typeof pending.then === 'function') return pending.then(applyResult);
+        return applyResult(pending);
     }
 
     const recoverable = integrity.status === 'schedule-corrupt' && integrity.recoverable;

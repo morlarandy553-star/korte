@@ -84,24 +84,35 @@ export function Servicios() {
     }
 
     function handleSaveService(formData) {
-        const result = editingService
+        const applyResult = (result) => {
+            if (result?.ok) {
+                setActionError('');
+                setIsModalOpen(false);
+                setEditingService(null);
+            }
+            return result;
+        };
+        const pending = editingService
             ? updateService(editingService.id, formData)
             : createService(formData);
-
-        if (result?.ok) {
-            setActionError('');
-            setIsModalOpen(false);
-            setEditingService(null);
+        if (pending && typeof pending.then === 'function') {
+            return pending.then(applyResult);
         }
-
-        return result;
+        return applyResult(pending);
     }
 
     function handleToggleActive(serviceId) {
-        const result = toggleServiceActive(serviceId);
-        setActionError(
-            result?.ok ? '' : result?.error || 'No se pudo actualizar el estado del servicio.'
-        );
+        const applyResult = (result) => {
+            setActionError(
+                result?.ok ? '' : result?.error || 'No se pudo actualizar el estado del servicio.'
+            );
+        };
+        const pending = toggleServiceActive(serviceId);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
+            return;
+        }
+        applyResult(pending);
     }
 
     function handleDeleteService(serviceId) {
@@ -113,8 +124,15 @@ export function Servicios() {
             setActionError('Este servicio tiene citas en el historial; desactívalo en lugar de eliminarlo.');
             return;
         }
-        const result = deleteService(serviceId);
-        setActionError(result?.ok ? '' : result?.error || 'No se pudo eliminar el servicio.');
+        const applyResult = (result) => {
+            setActionError(result?.ok ? '' : result?.error || 'No se pudo eliminar el servicio.');
+        };
+        const pending = deleteService(serviceId);
+        if (pending && typeof pending.then === 'function') {
+            pending.then(applyResult);
+            return;
+        }
+        applyResult(pending);
     }
 
     return (

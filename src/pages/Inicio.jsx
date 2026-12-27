@@ -292,13 +292,19 @@ export function Inicio() {
         setCreating(true);
     }
     function save(payload) {
-        const result = createAppointment({ ...payload, source: 'panel' });
-        if (result.ok) {
-            close();
-            refreshClock();
-            setConfirmation(`Cita confirmada para el ${dateLabel(payload.date, model.today)} a las ${formatTime12(payload.startTime)}.`);
+        const applyResult = (result) => {
+            if (result?.ok) {
+                close();
+                refreshClock();
+                setConfirmation(`Cita confirmada para el ${dateLabel(payload.date, model.today)} a las ${formatTime12(payload.startTime)}.`);
+            }
+            return result;
+        };
+        const pending = createAppointment({ ...payload, source: 'panel' });
+        if (pending && typeof pending.then === 'function') {
+            return pending.then(applyResult);
         }
-        return result;
+        return applyResult(pending);
     }
     return (<>
         <div className="inicio-page">
