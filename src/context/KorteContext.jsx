@@ -1097,7 +1097,12 @@ export function KorteProvider({ children }) {
       }
 
       if (isRemoteMode && businessIdRef.current) {
-        return addScheduleBlockInDb(businessIdRef.current, defaultStaffIdRef.current, validation.block).then((res) => {
+        return addScheduleBlockInDb(
+          businessIdRef.current,
+          defaultStaffIdRef.current,
+          validation.block,
+          current.shop?.timeZone,
+        ).then((res) => {
           if (!res.ok) return { ok: false, code: res.code, reason: res.error };
           applyRemoteState({ ...stateRef.current, blockedDates: [res.block, ...stateRef.current.blockedDates] });
           return { ok: true, block: res.block };

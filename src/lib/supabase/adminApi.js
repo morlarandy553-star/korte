@@ -6,7 +6,9 @@ import {
   WEEKDAY_KEYS,
 } from '../../utils/availability';
 import {
+  addCivilDays,
   BUSINESS_TIME_ZONE,
+  civilDateToEpochDay,
   getBusinessStartInstant,
   getBusinessTime,
   MILLISECONDS_PER_MINUTE,
@@ -73,6 +75,22 @@ function toUtcTimestamps({ date, startTime, durationMinutes, bufferMinutes = 0 }
     endsAt: endsAt.toISOString(),
     effectiveEndsAt: effectiveEndsAt.toISOString(),
   };
+}
+
+function toZonedUtcInstant(dateISO, startMinutes, timeZone = BUSINESS_TIME_ZONE) {
+  const day = civilDateToEpochDay(dateISO);
+  if (day === null || !Number.isInteger(startMinutes) || startMinutes < 0 || startMinutes >= 1440) return null;
+  const MILLISECONDS_PER_DAY = 86_400_000;
+  const wallTime = day * MILLISECONDS_PER_DAY + startMinutes * MILLISECONDS_PER_MINUTE;
+  const clockAtUTC = getBusinessTime(new Date(wallTime), timeZone);
+  const localDay = civilDateToEpochDay(clockAtUTC.dateISO);
+  if (localDay === null) return null;
+  const localTime = localDay * MILLISECONDS_PER_DAY + clockAtUTC.millisecondsOfDay;
+  const instant = new Date(wallTime + (wallTime - localTime));
+  const check = getBusinessTime(instant, timeZone);
+  return check.dateISO === dateISO && Math.floor(check.millisecondsOfDay / MILLISECONDS_PER_MINUTE) === startMinutes
+    ? instant
+    : null;
 }
 
 function mapBusinessRow(row) {
@@ -172,7 +190,50 @@ function mapScheduleRows(rows) {
   });
 }
 
-function mapBlockRow(row) {
+function mapBlockRow(row, timeZone = BUSINESS_TIME_ZONE) {
+  if (row.starts_at && row.ends_at) {
+    const start = toCivilDateAndTime(row.starts_at, timeZone);
+    const end = toCivilDateAndTime(row.ends_at, timeZone);
+    const isMidnightToNextMidnight =
+      start.startTime === '00:00' && end.startTime === '00:00' && end.date > start.date;
+    const isMidnightToEndOfDay =
+      start.startTime === '00:00' && end.startTime === '23:59' && end.date >= start.date;
+
+    if (isMidnightToNextMidnight) {
+      return {
+        id: row.id,
+        mode: 'full-day',
+        startDate: start.date,
+        endDate: addCivilDays(end.date, -1) || start.date,
+        startTime: null,
+        endTime: null,
+        reason: row.reason || '',
+      };
+    }
+
+    if (isMidnightToEndOfDay) {
+      return {
+        id: row.id,
+        mode: 'full-day',
+        startDate: start.date,
+        endDate: end.date,
+        startTime: null,
+        endTime: null,
+        reason: row.reason || '',
+      };
+    }
+
+    return {
+      id: row.id,
+      mode: 'hours',
+      startDate: start.date,
+      endDate: end.date || start.date,
+      startTime: start.startTime || null,
+      endTime: end.startTime || null,
+      reason: row.reason || '',
+    };
+  }
+
   return {
     id: row.id,
     mode: row.mode === 'hours' ? 'hours' : 'full-day',
@@ -307,7 +368,6 @@ export async function loadBusinessWorkspace(userId) {
     const [
       staffRes,
       servicesRes,
-      staffServicesRes,
       schedulesRes,
       blocksRes,
       clientsRes,
@@ -316,9 +376,8 @@ export async function loadBusinessWorkspace(userId) {
     ] = await Promise.all([
       supabase.from('staff').select('*').eq('business_id', businessId).order('created_at', { ascending: true }),
       supabase.from('services').select('*').eq('business_id', businessId).order('created_at', { ascending: false }),
-      supabase.from('staff_services').select('*').eq('business_id', businessId),
       supabase.from('staff_schedules').select('*').eq('business_id', businessId),
-      supabase.from('schedule_blocks').select('*').eq('business_id', businessId).order('start_date', { ascending: false }),
+      supabase.from('schedule_blocks').select('*').eq('business_id', businessId).order('starts_at', { ascending: false }),
       supabase.from('clients').select('*').eq('business_id', businessId).order('created_at', { ascending: false }),
       supabase
         .from('appointments')
@@ -331,7 +390,6 @@ export async function loadBusinessWorkspace(userId) {
     const firstError = [
       staffRes.error,
       servicesRes.error,
-      staffServicesRes.error,
       schedulesRes.error,
       blocksRes.error,
       clientsRes.error,
@@ -344,6 +402,19 @@ export async function loadBusinessWorkspace(userId) {
     }
 
     const staff = (staffRes.data || []).map(mapStaffRow);
+    const staffIds = staff.map((member) => member.id).filter(Boolean);
+    let staffServices = [];
+    if (staffIds.length > 0) {
+      const staffServicesRes = await supabase
+        .from('staff_services')
+        .select('*')
+        .in('staff_id', staffIds);
+      if (staffServicesRes.error) {
+        return mapPgError(staffServicesRes.error, 'Error al cargar los datos operativos del negocio.');
+      }
+      staffServices = staffServicesRes.data || [];
+    }
+
     const activeStaff = staff.find((member) => member.isActive) || staff[0] || null;
 
     return {
@@ -352,14 +423,14 @@ export async function loadBusinessWorkspace(userId) {
       timeZone,
       staff,
       defaultStaffId: activeStaff?.id ?? null,
-      staffServices: staffServicesRes.data || [],
+      staffServices,
       state: {
         shop,
         paymentSettings,
         services: (servicesRes.data || []).map(mapServiceRow),
         schedule: mapScheduleRows(schedulesRes.data),
         rules,
-        blockedDates: (blocksRes.data || []).map(mapBlockRow),
+        blockedDates: (blocksRes.data || []).map((row) => mapBlockRow(row, timeZone)),
         clients: (clientsRes.data || []).map(mapClientRow),
         appointments: (appointmentsRes.data || []).map((row) => mapAppointmentRow(row, timeZone)),
       },
@@ -765,26 +836,36 @@ export async function replaceScheduleInDb(businessId, staffId, schedule) {
   }
 }
 
-export async function addScheduleBlockInDb(businessId, staffId, block) {
+export async function addScheduleBlockInDb(businessId, staffId, block, timeZone = BUSINESS_TIME_ZONE) {
   try {
+    const isFullDay = block.mode !== 'hours';
+    const endDate = block.endDate || block.startDate;
+    const startsAt = isFullDay
+      ? toZonedUtcInstant(block.startDate, 0, timeZone)
+      : toZonedUtcInstant(block.startDate, timeToMinutes(block.startTime), timeZone);
+    const endsAt = isFullDay
+      ? toZonedUtcInstant(addCivilDays(endDate, 1), 0, timeZone)
+      : toZonedUtcInstant(endDate, timeToMinutes(block.endTime), timeZone);
+
+    if (!startsAt || !endsAt || endsAt.getTime() <= startsAt.getTime()) {
+      return { ok: false, code: 'INVALID_TIME', error: 'El rango horario del bloqueo no es válido.' };
+    }
+
     const supabase = getSupabaseClient();
     const { data, error } = await supabase
       .from('schedule_blocks')
       .insert({
         business_id: businessId,
         ...(staffId ? { staff_id: staffId } : {}),
-        mode: block.mode,
-        start_date: block.startDate,
-        end_date: block.endDate || block.startDate,
-        start_time: block.startTime || null,
-        end_time: block.endTime || null,
+        starts_at: startsAt.toISOString(),
+        ends_at: endsAt.toISOString(),
         reason: block.reason || '',
       })
       .select()
       .single();
 
     if (error) return mapPgError(error, 'No se pudo guardar el bloqueo.');
-    return { ok: true, block: mapBlockRow(data) };
+    return { ok: true, block: mapBlockRow(data, timeZone) };
   } catch (err) {
     return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión.' };
   }
