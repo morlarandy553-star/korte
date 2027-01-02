@@ -4,6 +4,7 @@ import { BookingPaymentOptions, BookingPaymentReceipt } from '../components/book
 import { BookingManagementLink } from '../components/booking/BookingManagementLink';
 import { BookingCalendarDownload } from '../components/booking/BookingCalendarDownload';
 import { BookingDigitalTicket } from '../components/booking/BookingDigitalTicket';
+import { getStaffInitials } from '../utils/imageUpload';
 import { useAppointmentService } from '../hooks/useAppointmentService';
 import { useBusinessClock } from '../hooks/useBusinessClock';
 import { useKorte } from '../context/useKorte';
@@ -156,7 +157,7 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         schedule: [],
         rules: null,
     }));
-    const [selectedStaffId, setSelectedStaffId] = useState('');
+    const [selectedStaffId, setSelectedStaffId] = useState('any');
 
     useEffect(() => {
         if (!useRemoteSupabase) {
@@ -203,9 +204,6 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
     const publicProfile = resolution.profile;
     const publicServices = publicProfile ? publicProfile.services : [];
     const publicStaff = useRemoteSupabase ? (remoteState.staff || []) : [];
-    const effectiveStaffId = publicStaff.length > 0
-        ? (publicStaff.some((member) => member.id === selectedStaffId) ? selectedStaffId : publicStaff[0].id)
-        : null;
     const effectiveIsLoading = isLoading || remotePending;
     const effectiveLoadError = loadError || (useRemoteSupabase && !remotePending && remoteState.status === 'error' ? remoteState.message : '');
 
@@ -218,6 +216,24 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
         ? `${effectiveSlug}:${remoteState.fetchedSlug || ''}:${publicServices.length}`
         : effectiveSlug;
     const selection = useAppointmentService(publicServices, publicServices[0], serviceResetKey);
+    const selectedServiceIdsList = Array.isArray(selection.selectedIds)
+        ? selection.selectedIds
+        : selection.current?.serviceId
+            ? [selection.current.serviceId]
+            : [];
+    const matchingAutoStaff = publicStaff.find((member) => {
+        if (!Array.isArray(member.serviceIds) || member.serviceIds.length === 0 || selectedServiceIdsList.length === 0) {
+            return true;
+        }
+        return selectedServiceIdsList.every((srvId) => member.serviceIds.includes(srvId));
+    }) || publicStaff[0] || null;
+    const effectiveStaffId = publicStaff.length > 0
+        ? (selectedStaffId === 'any' || !selectedStaffId
+            ? matchingAutoStaff?.id ?? publicStaff[0].id
+            : publicStaff.some((member) => member.id === selectedStaffId)
+                ? selectedStaffId
+                : matchingAutoStaff?.id ?? publicStaff[0].id)
+        : null;
     const [extraMembers, setExtraMembers] = useState([]);
     const [chosenDate, setChosenDate] = useState(null);
     const selectedDate = chosenDate ?? today;
@@ -1129,25 +1145,53 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
 
                         {useRemoteSupabase && publicStaff.length > 0 && (
                             <div className="reservar-field">
-                                <label htmlFor="pub-staff-select" className="reservar-field__label">
-                                    Barbero / estilista *
-                                </label>
-                                <select
-                                    id="pub-staff-select"
-                                    className="reservar-field__input"
-                                    value={effectiveStaffId || ''}
-                                    onChange={(event) => {
-                                        setSelectedStaffId(event.target.value);
-                                        setSelectedSlot(null);
-                                        setErrors((prev) => ({ ...prev, slot: '', submit: '' }));
-                                    }}
-                                >
-                                    {publicStaff.map((member) => (
-                                        <option key={member.id} value={member.id}>
-                                            {member.displayName}
-                                        </option>
-                                    ))}
-                                </select>
+                                <span className="reservar-field__label">Barbero / estilista *</span>
+                                <div className="reservar-staff-grid" role="radiogroup" aria-label="Barbero / estilista">
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        aria-checked={selectedStaffId === 'any' || !selectedStaffId}
+                                        className={`reservar-staff-card ${selectedStaffId === 'any' || !selectedStaffId ? 'reservar-staff-card--selected' : ''}`}
+                                        onClick={() => {
+                                            setSelectedStaffId('any');
+                                            setSelectedSlot(null);
+                                            setErrors((prev) => ({ ...prev, slot: '', submit: '' }));
+                                        }}
+                                    >
+                                        <span className="reservar-staff-card__initials" aria-hidden="true">★</span>
+                                        <span className="reservar-staff-card__name">Cualquier barbero disponible</span>
+                                    </button>
+                                    {publicStaff.map((member) => {
+                                        const isSelected = selectedStaffId === member.id;
+                                        return (
+                                            <button
+                                                key={member.id}
+                                                type="button"
+                                                role="radio"
+                                                aria-checked={isSelected}
+                                                className={`reservar-staff-card ${isSelected ? 'reservar-staff-card--selected' : ''}`}
+                                                onClick={() => {
+                                                    setSelectedStaffId(member.id);
+                                                    setSelectedSlot(null);
+                                                    setErrors((prev) => ({ ...prev, slot: '', submit: '' }));
+                                                }}
+                                            >
+                                                {member.avatarUrl ? (
+                                                    <img
+                                                        src={member.avatarUrl}
+                                                        alt={member.displayName}
+                                                        className="reservar-staff-card__avatar"
+                                                    />
+                                                ) : (
+                                                    <span className="reservar-staff-card__initials" aria-hidden="true">
+                                                        {getStaffInitials(member.displayName)}
+                                                    </span>
+                                                )}
+                                                <span className="reservar-staff-card__name">{member.displayName}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
                             </div>
                         )}
 

@@ -65,6 +65,7 @@ function normalizeStaffRow(item) {
     id,
     displayName,
     name: displayName,
+    avatarUrl: item.avatar_url ?? item.avatarUrl ?? null,
     isActive: item.is_active !== false && item.isActive !== false,
     serviceIds: Array.isArray(item.service_ids)
       ? item.service_ids.filter((srvId) => typeof srvId === 'string')

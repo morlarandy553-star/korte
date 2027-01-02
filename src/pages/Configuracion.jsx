@@ -3,6 +3,7 @@ import { PageHeader } from '../components/ui/PageHeader';
 import { AppearanceButton } from '../components/navigation/PanelButton';
 import { BookingSharePanel } from '../components/settings/BookingSharePanel';
 import { PaymentSettingsPanel } from '../components/settings/PaymentSettingsPanel';
+import { StaffManagementPanel } from '../components/settings/StaffManagementPanel';
 import { buildBookingUrl, ROUTES } from '../constants/routes';
 import { useKorte } from '../context/useKorte';
 import {
@@ -490,6 +491,7 @@ export function Configuracion() {
                 <BookingSharePanel slug={savedSlug} />
             </div>
             <PaymentSettingsPanel />
+            <StaffManagementPanel />
             <section className="config-card" aria-labelledby="config-management-heading">
                 <h2 id="config-management-heading" className="config-card__title">Cancelación y reprogramación</h2>
                 {integrity.status === 'healthy' && <p className="config-card__desc">

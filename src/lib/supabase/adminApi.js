@@ -145,6 +145,7 @@ function mapStaffRow(row) {
     displayName: row.display_name || 'Barbero',
     isActive: row.is_active !== false,
     commissionRate: Number.isFinite(Number(row.commission_rate)) ? Number(row.commission_rate) : 50,
+    avatarUrl: row.avatar_url ?? row.avatarUrl ?? null,
   };
 }
 
@@ -723,6 +724,111 @@ export async function updateStaffCommissionInDb(businessId, staffId, commissionR
     return { ok: true, staff: mapStaffRow(data) };
   } catch (err) {
     return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión.' };
+  }
+}
+
+export async function createStaffInDb(businessId, staffPayload) {
+  const rate = Number(staffPayload.commissionRate ?? 50);
+  if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+    return { ok: false, code: 'INVALID_COMMISSION', error: 'La comisión debe estar entre 0% y 100%.' };
+  }
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('staff')
+      .insert({
+        business_id: businessId,
+        display_name: String(staffPayload.displayName || '').trim(),
+        commission_rate: Math.round(rate * 100) / 100,
+        is_active: staffPayload.isActive !== false,
+        avatar_url: staffPayload.avatarUrl || null,
+      })
+      .select()
+      .single();
+
+    if (error) return mapPgError(error, 'No se pudo crear el barbero.');
+    return { ok: true, staff: mapStaffRow(data) };
+  } catch (err) {
+    return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión.' };
+  }
+}
+
+export async function updateStaffInDb(businessId, staffId, patch) {
+  const dbPatch = {};
+  if (patch.displayName !== undefined) dbPatch.display_name = String(patch.displayName).trim();
+  if (patch.isActive !== undefined) dbPatch.is_active = Boolean(patch.isActive);
+  if (patch.avatarUrl !== undefined) dbPatch.avatar_url = patch.avatarUrl || null;
+  if (patch.commissionRate !== undefined) {
+    const rate = Number(patch.commissionRate);
+    if (!Number.isFinite(rate) || rate < 0 || rate > 100) {
+      return { ok: false, code: 'INVALID_COMMISSION', error: 'La comisión debe estar entre 0% y 100%.' };
+    }
+    dbPatch.commission_rate = Math.round(rate * 100) / 100;
+  }
+
+  try {
+    const supabase = getSupabaseClient();
+    const { data, error } = await supabase
+      .from('staff')
+      .update(dbPatch)
+      .eq('business_id', businessId)
+      .eq('id', staffId)
+      .select()
+      .single();
+
+    if (error) return mapPgError(error, 'No se pudo actualizar el barbero.');
+    return { ok: true, staff: mapStaffRow(data) };
+  } catch (err) {
+    return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión.' };
+  }
+}
+
+export async function replaceStaffServicesInDb(staffId, serviceIds = []) {
+  try {
+    const supabase = getSupabaseClient();
+    const { error: delErr } = await supabase
+      .from('staff_services')
+      .delete()
+      .eq('staff_id', staffId);
+
+    if (delErr) return mapPgError(delErr, 'No se pudieron actualizar los servicios del barbero.');
+
+    const cleanIds = [...new Set((Array.isArray(serviceIds) ? serviceIds : []).filter(Boolean))];
+    if (cleanIds.length > 0) {
+      const rows = cleanIds.map((serviceId) => ({
+        staff_id: staffId,
+        service_id: serviceId,
+      }));
+      const { error: insErr } = await supabase
+        .from('staff_services')
+        .insert(rows);
+      if (insErr) return mapPgError(insErr, 'No se pudieron asignar los servicios del barbero.');
+    }
+
+    return { ok: true, serviceIds: cleanIds };
+  } catch (err) {
+    return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión.' };
+  }
+}
+
+export async function uploadStaffAvatarInDb(businessId, staffId, fileOrBlob) {
+  const bucket = import.meta.env.VITE_SUPABASE_STORAGE_BUCKET || 'avatars';
+  try {
+    const supabase = getSupabaseClient();
+    const ext = fileOrBlob?.type === 'image/webp' ? 'webp' : 'png';
+    const path = `${businessId}/staff/${staffId || Date.now()}.${ext}`;
+    const { error } = await supabase.storage
+      .from(bucket)
+      .upload(path, fileOrBlob, { upsert: true, contentType: fileOrBlob?.type || 'image/webp' });
+
+    if (error) {
+      return { ok: false, code: 'STORAGE_UNAVAILABLE', error: error.message };
+    }
+    const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+    return { ok: true, url: data?.publicUrl || '' };
+  } catch {
+    return { ok: false, code: 'STORAGE_UNAVAILABLE', error: 'Bucket no disponible.' };
   }
 }
 

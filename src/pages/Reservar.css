@@ -547,3 +547,54 @@
     text-align: center;
     color: var(--color-text-secondary);
 }
+
+.reservar-staff-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: 0.65rem;
+}
+
+.reservar-staff-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.85rem 0.65rem;
+  border-radius: 0.85rem;
+  border: 1px solid var(--color-border, #2e2e36);
+  background: var(--color-surface, #19191d);
+  color: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
+.reservar-staff-card--selected {
+  border-color: var(--ui-brand, #d4af37);
+  box-shadow: 0 0 0 1px var(--ui-brand, #d4af37);
+}
+
+.reservar-staff-card__avatar,
+.reservar-staff-card__initials {
+  inline-size: 3rem;
+  block-size: 3rem;
+  border-radius: 999px;
+}
+
+.reservar-staff-card__avatar {
+  object-fit: cover;
+}
+
+.reservar-staff-card__initials {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ui-brand, #d4af37);
+  color: var(--ui-on-brand, #111113);
+  font-weight: 700;
+}
+
+.reservar-staff-card__name {
+  font-size: 0.9rem;
+  font-weight: 600;
+}

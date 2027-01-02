@@ -71,6 +71,7 @@ import {
   addScheduleBlockInDb,
   createClientInDb,
   createServiceInDb,
+  createStaffInDb,
   deleteClientInDb,
   deleteServiceInDb,
   linkAppointmentClientInDb,
@@ -79,6 +80,7 @@ import {
   reloadAppointmentsInDb,
   removeScheduleBlockInDb,
   replaceScheduleInDb,
+  replaceStaffServicesInDb,
   saveAppointmentInDb,
   toggleServiceActiveInDb,
   updateAppointmentInDb,
@@ -87,6 +89,8 @@ import {
   updateClientInDb,
   updateServiceInDb,
   updateStaffCommissionInDb,
+  updateStaffInDb,
+  uploadStaffAvatarInDb,
 } from '../lib/supabase/adminApi';
 import { calculateAppointmentBalance, PAYMENT_TYPES } from '../utils/financeUtils';
 import { getSupabaseClient, isSupabaseConfigured } from '../lib/supabase/client';
@@ -378,8 +382,9 @@ export function KorteProvider({ children }) {
   const [finance, setFinance] = useState(initial.finance);
   const [payments, setPayments] = useState(() => initial.finance?.payments ?? []);
   const [staff, setStaff] = useState(() => [
-    { id: '__default__', displayName: 'Barbero principal', isActive: true, commissionRate: 50 },
+    { id: '__default__', displayName: 'Barbero principal', isActive: true, commissionRate: 50, avatarUrl: null },
   ]);
+  const [staffServices, setStaffServices] = useState([]);
   const [paymentDeadlineError, setPaymentDeadlineError] = useState('');
   const [businessId, setBusinessId] = useState(null);
   const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(isRemoteMode);
@@ -471,8 +476,9 @@ export function KorteProvider({ children }) {
       setStaff(
         Array.isArray(result.staff) && result.staff.length > 0
           ? result.staff
-          : [{ id: '__default__', displayName: 'Barbero principal', isActive: true, commissionRate: 50 }],
+          : [{ id: '__default__', displayName: 'Barbero principal', isActive: true, commissionRate: 50, avatarUrl: null }],
       );
+      setStaffServices(Array.isArray(result.staffServices) ? result.staffServices : []);
       applyRemoteState(result.state, result.payments);
       setIsLoadingWorkspace(false);
     }
@@ -1655,6 +1661,89 @@ export function KorteProvider({ children }) {
       return { ok: true };
     }
 
+    async function createStaffMember(payload, serviceIds = []) {
+      const displayName = String(payload?.displayName || '').trim();
+      if (!displayName) {
+        return { ok: false, code: 'INVALID_STAFF_NAME', error: 'Ingresa el nombre del barbero.' };
+      }
+
+      if (isRemoteMode && businessIdRef.current) {
+        const res = await createStaffInDb(businessIdRef.current, { ...payload, displayName });
+        if (!res.ok) return res;
+        let assignedRows = [];
+        if (Array.isArray(serviceIds) && serviceIds.length > 0) {
+          const srvRes = await replaceStaffServicesInDb(res.staff.id, serviceIds);
+          if (!srvRes.ok) return srvRes;
+          assignedRows = srvRes.serviceIds.map((serviceId) => ({
+            staff_id: res.staff.id,
+            service_id: serviceId,
+          }));
+        }
+        setStaff((prev) => [...prev.filter((m) => m.id !== '__default__'), res.staff]);
+        if (assignedRows.length > 0) {
+          setStaffServices((prev) => [...prev, ...assignedRows]);
+        }
+        return { ok: true, staff: res.staff };
+      }
+
+      const localStaff = {
+        id: crypto.randomUUID(),
+        displayName,
+        commissionRate: Number.isFinite(Number(payload?.commissionRate)) ? Number(payload.commissionRate) : 50,
+        isActive: payload?.isActive !== false,
+        avatarUrl: payload?.avatarUrl || null,
+      };
+      setStaff((prev) => [...prev, localStaff]);
+      if (Array.isArray(serviceIds) && serviceIds.length > 0) {
+        setStaffServices((prev) => [
+          ...prev,
+          ...serviceIds.map((serviceId) => ({ staff_id: localStaff.id, service_id: serviceId })),
+        ]);
+      }
+      return { ok: true, staff: localStaff };
+    }
+
+    async function updateStaffMember(staffId, patch, serviceIds = null) {
+      if (patch?.displayName !== undefined && !String(patch.displayName).trim()) {
+        return { ok: false, code: 'INVALID_STAFF_NAME', error: 'Ingresa el nombre del barbero.' };
+      }
+
+      if (isRemoteMode && businessIdRef.current) {
+        const res = await updateStaffInDb(businessIdRef.current, staffId, patch);
+        if (!res.ok) return res;
+        if (Array.isArray(serviceIds)) {
+          const srvRes = await replaceStaffServicesInDb(staffId, serviceIds);
+          if (!srvRes.ok) return srvRes;
+          setStaffServices((prev) => [
+            ...prev.filter((row) => row.staff_id !== staffId),
+            ...srvRes.serviceIds.map((serviceId) => ({ staff_id: staffId, service_id: serviceId })),
+          ]);
+        }
+        setStaff((prev) => prev.map((member) => (member.id === staffId ? res.staff : member)));
+        return { ok: true, staff: res.staff };
+      }
+
+      setStaff((prev) => prev.map((member) => (member.id === staffId ? { ...member, ...patch } : member)));
+      if (Array.isArray(serviceIds)) {
+        setStaffServices((prev) => [
+          ...prev.filter((row) => row.staff_id !== staffId),
+          ...serviceIds.map((serviceId) => ({ staff_id: staffId, service_id: serviceId })),
+        ]);
+      }
+      return { ok: true };
+    }
+
+    async function toggleStaffActive(staffId, isActive) {
+      return updateStaffMember(staffId, { isActive });
+    }
+
+    async function uploadStaffAvatar(staffId, fileOrBlob) {
+      if (!isRemoteMode || !businessIdRef.current) {
+        return { ok: false, code: 'STORAGE_UNAVAILABLE' };
+      }
+      return uploadStaffAvatarInDb(businessIdRef.current, staffId, fileOrBlob);
+    }
+
     function recordFlexiblePayment(appointmentId, input) {
       const idempotencyKey = typeof input?.idempotencyKey === 'string' && input.idempotencyKey.trim()
         ? `flex-collect:${input.idempotencyKey.trim()}`
@@ -2760,6 +2849,10 @@ export function KorteProvider({ children }) {
       collectAppointmentPayment,
       recordFlexiblePayment,
       updateStaffCommission,
+      createStaffMember,
+      updateStaffMember,
+      toggleStaffActive,
+      uploadStaffAvatar,
       switchTransferToCash,
       rejectBookingProof,
       decideRejectedPayment,
@@ -2861,6 +2954,7 @@ export function KorteProvider({ children }) {
     managedPayments: [...finance.entries.values()],
     payments,
     staff,
+    staffServices,
     managedRefunds: finance.refundsVerifiable ? [...finance.refundEntries.values()] : [],
     paymentHistoryIssues: finance.paymentIssues,
     paymentDeadlineError,
