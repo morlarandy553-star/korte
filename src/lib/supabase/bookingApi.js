@@ -3,14 +3,25 @@ import { buildWhatsappUrl, normalizePhoneToE164 } from '../../utils/phone';
 import { validatePublicImageUrl, validateShopSlug } from '../../utils/shopProfile';
 import { getSupabaseClient } from './client';
 
+const DAY_OF_WEEK_KEYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
 function normalizeServiceRow(item) {
   if (!item || typeof item !== 'object') return null;
   const id = typeof item.id === 'string' ? item.id : '';
   const name = typeof item.name === 'string' ? item.name.trim() : '';
   const durationMinutes = Number(item.duration_minutes ?? item.durationMinutes ?? 0);
-  const price = Number.isFinite(Number(item.price_cents))
-    ? Number(item.price_cents) / 100
-    : Number(item.price ?? 0);
+  const rawPriceCents = item.price_cents ?? item.priceCents ?? item.total_price_cents;
+  const hasPriceCents =
+    rawPriceCents !== null &&
+    rawPriceCents !== undefined &&
+    rawPriceCents !== '' &&
+    Number.isFinite(Number(rawPriceCents));
+  const priceCents = hasPriceCents
+    ? Math.round(Number(rawPriceCents))
+    : Number.isFinite(Number(item.price))
+      ? Math.round(Number(item.price) * 100)
+      : NaN;
+  const price = priceCents / 100;
 
   if (!id || !name || !Number.isFinite(durationMinutes) || durationMinutes <= 0 || !Number.isFinite(price) || price < 0) {
     return null;
@@ -21,6 +32,7 @@ function normalizeServiceRow(item) {
     name,
     description: typeof item.description === 'string' ? item.description.trim() : '',
     price,
+    priceCents,
     durationMinutes,
     isActive: item.is_active !== false && item.isActive !== false,
     ...(item.is_combo !== undefined || item.isCombo !== undefined
@@ -37,12 +49,15 @@ function normalizeServiceRow(item) {
 
 function normalizeStaffRow(item) {
   if (!item || typeof item !== 'object') return null;
-  const id = typeof item.id === 'string' ? item.id : '';
+  const rawId = item.id ?? item.staff_id ?? item.staffId ?? '';
+  const id = typeof rawId === 'string' ? rawId.trim() : '';
   const displayName = typeof item.display_name === 'string'
     ? item.display_name.trim()
-    : typeof item.name === 'string'
-      ? item.name.trim()
-      : '';
+    : typeof item.displayName === 'string'
+      ? item.displayName.trim()
+      : typeof item.name === 'string'
+        ? item.name.trim()
+        : '';
 
   if (!id || !displayName) return null;
 
@@ -61,7 +76,16 @@ function normalizeStaffRow(item) {
 
 function normalizeScheduleRow(day) {
   if (!day || typeof day !== 'object') return null;
-  const key = typeof day.key === 'string' ? day.key : typeof day.day_key === 'string' ? day.day_key : '';
+  const dayOfWeekIndex = Number(day.day_of_week ?? day.dayOfWeek);
+  const mappedDayKey =
+    Number.isInteger(dayOfWeekIndex) && dayOfWeekIndex >= 0 && dayOfWeekIndex <= 6
+      ? DAY_OF_WEEK_KEYS[dayOfWeekIndex]
+      : '';
+  const key = typeof day.key === 'string'
+    ? day.key
+    : typeof day.day_key === 'string'
+      ? day.day_key
+      : mappedDayKey;
   const label = typeof day.label === 'string' ? day.label : key;
   if (!key) return null;
 
@@ -283,8 +307,8 @@ export async function createPublicAppointment({
   try {
     const supabase = getSupabaseClient();
     const { data, error } = await supabase.rpc('create_public_appointment', {
-      p_slug: slug,
-      p_staff_id: staffId ?? null,
+      p_slug: String(slug).trim().toLowerCase(),
+      p_staff_id: staffId || null,
       p_service_ids: serviceIds,
       p_starts_at: startsAtISO,
       p_client_name: clientName,
@@ -302,6 +326,13 @@ export async function createPublicAppointment({
           ok: false,
           code: 'SLOT_UNAVAILABLE',
           error: 'El horario seleccionado ya no está disponible. Elige otra hora.',
+        };
+      }
+      if (rawMessage.includes('barbero') || rawMessage.includes('staff')) {
+        return {
+          ok: false,
+          code: 'STAFF_UNAVAILABLE',
+          error: error.message || 'El barbero seleccionado no está disponible en ese horario.',
         };
       }
       if (code === '23505' || rawMessage.includes('idempotency') || rawMessage.includes('duplicate')) {

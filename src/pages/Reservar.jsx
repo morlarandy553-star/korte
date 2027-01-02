@@ -213,7 +213,10 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
     const tomorrow = addCivilDays(today, 1);
 
     const [partySize, setPartySize] = useState(1);
-    const selection = useAppointmentService(publicServices, publicServices[0]);
+    const serviceResetKey = useRemoteSupabase
+        ? `${effectiveSlug}:${remoteState.fetchedSlug || ''}:${publicServices.length}`
+        : effectiveSlug;
+    const selection = useAppointmentService(publicServices, publicServices[0], serviceResetKey);
     const [extraMembers, setExtraMembers] = useState([]);
     const [chosenDate, setChosenDate] = useState(null);
     const selectedDate = chosenDate ?? today;
@@ -603,6 +606,10 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
 
         try {
             if (useRemoteSupabase) {
+                if (publicStaff.length > 0 && !effectiveStaffId) {
+                    setErrors({ submit: 'Selecciona un barbero disponible para continuar.' });
+                    return;
+                }
                 const startMin = timeToMinutes(effectiveSelectedTime);
                 const startInstant = getBusinessStartInstant(selectedDate, startMin);
                 if (!startInstant) {
