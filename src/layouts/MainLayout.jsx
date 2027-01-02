@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/navigation/Sidebar';
 import MobileNavigation from '../components/navigation/MobileNavigation';
+import { NotificationCenter } from '../components/navigation/NotificationCenter';
 import { useTheme } from '../hooks/useTheme';
 import './MainLayout.css';
 
@@ -42,6 +43,7 @@ export function MainLayout() {
       <a className="app-skip" href="#contenido">Saltar al contenido</a>
       {wide ? <Sidebar desktop={desktop} /> : <MobileNavigation />}
       <main id="contenido" className="app-main" ref={main} tabIndex={-1}>
+        <NotificationCenter />
         <div className="app-main__content">
           <Outlet />
         </div>

@@ -2853,6 +2853,7 @@ export function KorteProvider({ children }) {
   const value = {
     ...state,
     businessId,
+    refreshAppointments: handleRealtimeRefresh,
     isLoadingWorkspace,
     workspaceError,
     paymentSettings: paymentSettings.ok ? paymentSettings.settings : null,
