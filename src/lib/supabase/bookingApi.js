@@ -395,6 +395,7 @@ export async function createPublicAppointment({
       data: row,
       appointmentId,
       bookingGroupId,
+      bookingCode: row.booking_code ?? row.bookingCode ?? row.appointment?.booking_code ?? null,
       managementToken: row.management_token ?? row.raw_token ?? row.token ?? null,
       startsAt: row.starts_at ?? row.appointment?.starts_at ?? startsAtISO,
       endsAt: row.ends_at ?? row.appointment?.ends_at ?? null,

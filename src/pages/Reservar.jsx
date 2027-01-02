@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { BookingPaymentOptions, BookingPaymentReceipt } from '../components/booking/BookingPayment';
 import { BookingManagementLink } from '../components/booking/BookingManagementLink';
 import { BookingCalendarDownload } from '../components/booking/BookingCalendarDownload';
+import { BookingDigitalTicket } from '../components/booking/BookingDigitalTicket';
 import { useAppointmentService } from '../hooks/useAppointmentService';
 import { useBusinessClock } from '../hooks/useBusinessClock';
 import { useKorte } from '../context/useKorte';
@@ -661,12 +662,15 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
                         ? remoteResult.totalPriceCents / 100
                         : expectedPrice;
 
+                const selectedStaffMember = publicStaff.find((member) => member.id === effectiveStaffId) || null;
                 setErrors({});
                 setReceiptPayment(null);
                 setManagementToken(remoteResult.managementToken ?? null);
                 setConfirmedBooking({
                     id: remoteResult.appointmentId,
                     ...(remoteResult.bookingGroupId ? { bookingGroupId: remoteResult.bookingGroupId } : {}),
+                    ...(remoteResult.bookingCode ? { bookingCode: remoteResult.bookingCode } : {}),
+                    ...(selectedStaffMember ? { staffId: selectedStaffMember.id, barberName: selectedStaffMember.displayName } : {}),
                     serviceName: isGroup
                         ? memberStates.map((member) => member.accepted?.serviceName).filter(Boolean).join(' + ')
                         : selection.accepted.serviceName,
@@ -959,6 +963,13 @@ export function Reservar({ slug: slugProp, isLoading = false, loadError = '' } =
                             Confirmación de demostración: esta reserva se guarda localmente en este navegador (localStorage), sin sincronización ni validación bancaria del servidor.
                         </p>
                     )}
+
+                    <BookingDigitalTicket
+                        appointment={receiptAppointment}
+                        shopName={publicProfile.name}
+                        address={publicProfile.address}
+                        barberName={confirmedBooking.barberName || publicStaff.find((m) => m.id === receiptAppointment.staffId)?.displayName || ''}
+                    />
 
                     <BookingManagementLink token={managementToken} />
                     <BookingCalendarDownload token={managementToken} />

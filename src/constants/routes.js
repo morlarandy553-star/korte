@@ -6,6 +6,7 @@ export const ROUTES = {
   LOGIN: '/login',
   INICIO: '/inicio',
   CITAS: '/citas',
+  CITAS_VERIFICAR: '/citas/verificar/:id',
   CALENDARIO: '/calendario',
   CLIENTES: '/clientes',
   SERVICIOS: '/servicios',

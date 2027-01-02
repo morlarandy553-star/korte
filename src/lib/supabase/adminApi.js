@@ -305,6 +305,7 @@ function mapAppointmentRow(row, timeZone) {
     bookingGroupId: row.booking_group_id ?? null,
     bookingGroupIndex: row.booking_group_index ?? undefined,
     bookingGroupSize: row.booking_group_size ?? undefined,
+    bookingCode: row.booking_code ?? null,
     createdAt: row.created_at || new Date().toISOString(),
     ...(row.no_show_at ? { noShowAt: row.no_show_at } : {}),
     ...(row.cancelled_at ? { cancelledAt: row.cancelled_at } : {}),
@@ -462,6 +463,40 @@ export async function reloadAppointmentsInDb(businessId, timeZone = BUSINESS_TIM
     return {
       ok: true,
       appointments: (data || []).map((row) => mapAppointmentRow(row, timeZone)),
+    };
+  } catch (err) {
+    return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión.' };
+  }
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function verifyAppointmentInDb(businessId, identifier, timeZone = BUSINESS_TIME_ZONE) {
+  const cleanId = typeof identifier === 'string' ? identifier.trim() : '';
+  if (!businessId || !cleanId) {
+    return { ok: false, code: 'NOT_FOUND', appointment: null };
+  }
+
+  try {
+    const supabase = getSupabaseClient();
+    let query = supabase
+      .from('appointments')
+      .select('*, appointment_services(*)')
+      .eq('business_id', businessId);
+
+    if (UUID_PATTERN.test(cleanId)) {
+      query = query.eq('id', cleanId);
+    } else {
+      query = query.eq('booking_code', cleanId.toUpperCase());
+    }
+
+    const { data, error } = await query.maybeSingle();
+    if (error) return mapPgError(error, 'No se pudo verificar la cita.');
+    if (!data) return { ok: false, code: 'NOT_FOUND', appointment: null };
+
+    return {
+      ok: true,
+      appointment: mapAppointmentRow(data, timeZone),
     };
   } catch (err) {
     return { ok: false, code: 'NETWORK_ERROR', error: err?.message || 'Error de conexión.' };

@@ -368,22 +368,41 @@ export function Citas() {
             {filteredAppointments.length === 0 ? (
                 <div className="citas-empty">
                     <h2 className="citas-empty__title">
-                        {totalsUnavailable ? 'Historial sin verificar para esta vista' : appointments.length === 0
-                            ? 'Aún no tienes citas registradas'
-                            : 'No hay citas que coincidan con este filtro'}
+                        {totalsUnavailable
+                            ? 'Historial sin verificar para esta vista'
+                            : appointments.length === 0
+                                ? 'Aún no tienes citas registradas'
+                                : dateScope === 'today' && statusFilter === 'all' && !searchQuery.trim()
+                                    ? 'No hay citas para hoy'
+                                    : 'No hay citas que coincidan con este filtro'}
                     </h2>
                     <p className="citas-empty__desc">
-                        {totalsUnavailable ? 'Selecciona otra fecha o revisa la copia original.' : appointments.length === 0
-                            ? 'Comparte tu enlace de reservas en tu perfil de WhatsApp o registra un turno manual cuando alguien llegue al local.'
-                            : 'Prueba cambiando el filtro de fecha, el estado o limpiando el buscador.'}
+                        {totalsUnavailable
+                            ? 'Selecciona otra fecha o revisa la copia original.'
+                            : appointments.length === 0
+                                ? 'Comparte tu enlace de reservas en tu perfil de WhatsApp o registra un turno manual cuando alguien llegue al local.'
+                                : dateScope === 'today' && statusFilter === 'all' && !searchQuery.trim()
+                                    ? 'Tienes citas registradas en otras fechas.'
+                                    : 'Prueba cambiando el filtro de fecha, el estado o limpiando el buscador.'}
                     </p>
-                    <button
-                        type="button"
-                        className="citas-btn citas-btn--primary"
-                        onClick={handleOpenNewModal}
-                    >
-                        {totalsUnavailable ? '+ Nueva cita' : '+ Agendar primera cita'}
-                    </button>
+                    <div className="citas-empty__actions">
+                        {!totalsUnavailable && appointments.length > 0 && dateScope === 'today' && statusFilter === 'all' && !searchQuery.trim() && (
+                            <button
+                                type="button"
+                                className="citas-btn citas-btn--primary"
+                                onClick={() => setDateScope('all')}
+                            >
+                                Ver todas las fechas
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            className={`citas-btn ${!totalsUnavailable && appointments.length > 0 && dateScope === 'today' && statusFilter === 'all' && !searchQuery.trim() ? 'citas-btn--secondary' : 'citas-btn--primary'}`}
+                            onClick={handleOpenNewModal}
+                        >
+                            {totalsUnavailable ? '+ Nueva cita' : appointments.length === 0 ? '+ Agendar primera cita' : '+ Nueva cita'}
+                        </button>
+                    </div>
                 </div>
             ) : (
                 <div className="citas-grid">

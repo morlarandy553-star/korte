@@ -15,6 +15,7 @@ import { Configuracion } from './pages/Configuracion';
 import { Login } from './pages/Login';
 import { Reservar } from './pages/Reservar';
 import { GestionarReserva } from './pages/GestionarReserva';
+import { VerificarCita } from './pages/VerificarCita';
 import { NotFound } from './pages/NotFound';
 
 const DesignSystem = import.meta.env.DEV ? lazy(() => import('./pages/DesignSystem')) : null;
@@ -47,6 +48,7 @@ export default function App() {
               <Route path={ROUTES.ROOT} element={<Navigate to={ROUTES.INICIO} replace />} />
               <Route path={ROUTES.INICIO} element={<Inicio />} />
               <Route path={ROUTES.CITAS} element={<Citas />} />
+              <Route path={ROUTES.CITAS_VERIFICAR} element={<VerificarCita />} />
               <Route path={ROUTES.CALENDARIO} element={<Calendario />} />
               <Route path={ROUTES.CLIENTES} element={<Clientes />} />
               <Route path={ROUTES.SERVICIOS} element={<Servicios />} />
